@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="build" content="2026-11-30-A">
+<meta name="build" content="2026-11-30-B">
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/favicon.png">
 <!-- OBS 是图片/音频/贴图的唯一源站。提早点亮 DNS 和 TLS：
@@ -8185,6 +8185,21 @@ body.climate-layer-on #tools{z-index:44}
      卡也卡在用户预期之内；球一出现就是最终画质，之后不再有任何贴图切换。
      网络太慢（5.2 秒下不完 8K）才回退到"先出 4K"，迟到的 8K 等手停再挂。 */
   var TEX_BASES = [OBS_BASE + 'assets/tex/', 'assets/tex/'];
+  /* 气候这组贴图强制本地同源优先：OBS 上 `climate.webp` 还是旧的 4K 版，
+     `climate_idx.png` 更严重 —— 它是旧的 12 类灰度索引（0~11），
+     而着色器按柯本 30 类（R = 序号 + 1）去比对，线上点任何一类都会命中别的色块。
+     GitHub 上的同名文件才是新生成的那份（R 通道存 1~30）。
+     版本哈希对 OBS 无效：对象名不变，换 ?v= 只是骗浏览器缓存，取回的还是旧内容。 */
+  var TEX_LOCAL_FIRST = {
+    'climate.webp': 1, 'climate-lo.webp': 1,
+    'climate-koppen.webp': 1, 'climate_idx.png': 1,
+    'climate-tiny.webp': 1, 'climate-koppen-tiny.webp': 1
+  };
+  function texBases(file) {
+    return TEX_LOCAL_FIRST[file]
+      ? ['assets/tex/', OBS_BASE + 'assets/tex/']
+      : TEX_BASES;
+  }
 
   /* ---------- 气候分类表（脚本生成，勿手改：scripts/build_koppen_layer.py） ----------
      教材 12 类（人教版必修一）与柯本 30 类两套口径共用一张索引贴图：
@@ -14195,10 +14210,11 @@ body.climate-layer-on #tools{z-index:44}
       var loader = new THREE.TextureLoader();
       var ver = TEX_VER['climate_idx.png'] || BUILD_TAG;
       var q = ver ? ('?v=' + encodeURIComponent(ver)) : '';
+      var bases = texBases('climate_idx.png');
       var i = 0;
       (function next() {
-        if (i >= TEX_BASES.length) { climIdxFail = 1; cb(null); return; }
-        loader.load(TEX_BASES[i++] + 'climate_idx.png' + q, function (t) {
+        if (i >= bases.length) { climIdxFail = 1; cb(null); return; }
+        loader.load(bases[i++] + 'climate_idx.png' + q, function (t) {
           /* 索引图绝对不能插值：3 和 4 之间混出来的 3.5 不属于任何一类；
              也不生成 mipmap —— 缩小时的 mip 同样是"平均出来的序号"。 */
           t.minFilter = THREE.NearestFilter;
@@ -14310,9 +14326,10 @@ body.climate-layer-on #tools{z-index:44}
          的话浏览器一直用旧的（用户会以为"改了没生效"）。 */
       var ver = TEX_VER[file] || BUILD_TAG;
       var q = ver ? ('?v=' + encodeURIComponent(ver)) : '';
+      var bases = texBases(file);
       (function next() {
-        if (i >= TEX_BASES.length) { cb(null); return; }
-        loader.load(TEX_BASES[i++] + file + q, function (t) {
+        if (i >= bases.length) { cb(null); return; }
+        loader.load(bases[i++] + file + q, function (t) {
           /* 各向异性拉到设备的极限。气候图在球上是大角度斜视，4 倍过滤把
              远处的地块糊成一片；16 倍能沿视线方向多采几次，斜面上的分区
              边界基本能保住 —— 这是"糊"的另一半原因（另一半是缺描边）。 */
