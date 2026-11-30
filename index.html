@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="build" content="2026-11-30-D">
+<meta name="build" content="2026-11-30-E">
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/favicon.png">
 <!-- OBS 是图片/音频/贴图的唯一源站。提早点亮 DNS 和 TLS：
@@ -6280,6 +6280,17 @@ body.climate-layer-on #tools{z-index:44}
     openPanel();
     if (typeof setActive === 'function') setActive(null);
 
+    /* 打开知识卡就把框里的旧词换成本卡名：搜索框、结果面板、右侧面板
+       三者必须指同一个东西。否则先搜「中国」开过档案、框里留着「中国」，
+       再搜到季风卡打开时，框还写着中国，用户回车又弹回中国档案。
+       和国家档案点开后写回国名是同一个道理。 */
+    if (qInput) {
+      qInput.value = it.name;
+      searchWrap.classList.add('has-text');
+      try { qInput.setSelectionRange(0, 0); qInput.scrollLeft = 0; } catch (e) {}
+      fitSearchWidth();
+    }
+
     dTitle.textContent = it.name;
     /* 原来这里被断成了两条语句：第二行是一个没人接的表达式，副标题永远是空的 ——
        面板顶上因此一直没有"初中 · 七上 · 知识卡"这行定位。 */
@@ -6613,7 +6624,10 @@ body.climate-layer-on #tools{z-index:44}
            值必须在 executeHit 之后写：它内部要读框里的原文判断"是不是纯国名"。
            光标拉到开头，长问句才不会只露出结尾那半截。 */
         if (qInput) {
-          qInput.value = d.q || d.name || q;
+          /* 写回的必须和列表上显示的标题是同一个值。早先写 d.q，简介那条
+             的 q 是「中国 简介」，用户却看到「中国」——框里多出两个字，
+             下次点框 focus 会拿它重新检索，还把光标顶到开头导致删不干净。 */
+          qInput.value = headText || d.name || d.q || q;
           searchWrap.classList.add('has-text');
           try { qInput.setSelectionRange(0, 0); qInput.scrollLeft = 0; } catch (err) {}
           fitSearchWidth();      // 收起状态也要装得下整条问句
@@ -7435,6 +7449,17 @@ body.climate-layer-on #tools{z-index:44}
         /* 面板现在是 236 国全量列表（还没输入）时，回车不该随手打开
            列表第一条（"中国"）—— 那不是一次搜索，只是浏览。 */
         if (searchWrap.classList.contains('list-open')) return;
+        /* 结果面板已经摆出知识卡时，回车就该开这张卡 —— 不能拿搜索框里
+           残留的旧词去开别的东西。真实翻车场景：先搜「中国」开档案，关掉后
+           再搜「季风」，框里被上一次写回的「中国」占着、面板却是季风卡；
+           这时回车，下面的 findCountryInQuery('中国') 会命中，弹出的还是
+           中国档案。用户看到什么就该打开什么，以面板为准，不以框值为准。 */
+        var tchBtn = qRes.querySelector('.tch-more');
+        if (tchBtn) {
+          e.stopImmediatePropagation();   // 别让后面那个 tchHit 监听器再开一次
+          tchBtn.click();
+          return;
+        }
         var v = qInput.value.trim();
         /* ---------- 混血：前端用上游，后端用本地那套「国名 + 话题」识别 ----------
            上游的把回车交给"点列表第一条"，纯国名靠 boostByCountry 把 brief 顶上
