@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="build" content="2026-11-30-E">
+<meta name="build" content="2026-11-30-F">
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/favicon.png">
 <!-- OBS 是图片/音频/贴图的唯一源站。提早点亮 DNS 和 TLS：
@@ -18667,6 +18667,27 @@ body.climate-layer-on #tools{z-index:44}
       nextEl.classList.add('pri');
     }
 
+    /* 数字键 1–4 的统一入口。选择题直接走 pick；材料题（matchoice，
+       现在真题几乎全是这一种）没有 type==='choice'，早先键盘只认 choice，
+       于是按 1–4 全部被 pick 开头的判断挡掉、毫无反应。
+       材料题按"当前第一道还没作答的选择小问"接：小问里有 opts 才算选择题，
+       已答过的跳过；简答小问（无 opts）不参与数字键，仍走看参考答案那条路。 */
+    function pickNumber(i) {
+      var it = qs[at];
+      if (!it) return;
+      if (it.type === 'choice') { pick(i); return; }
+      if (!it.subs) return;
+      var mk = marks[at];
+      for (var si = 0; si < it.subs.length; si++) {
+        var sub = it.subs[si];
+        if (!(sub.opts && sub.opts.length)) continue;      // 简答小问跳过
+        if (mk && mk.picks && mk.picks[si] != null) continue; // 这小问答过了
+        if (i >= sub.opts.length) return;                   // 数字超出该小问选项数
+        pickMi(si, i);
+        return;
+      }
+    }
+
     /* ---------- 材料题：一整题 ----------
        材料一份在顶上，下面（1）（2）（3）连着。选择小问点一下只判自己那一问；
        简答小问统一"看参考答案"再自评。全部答完才出这一整题的解析与来源，
@@ -19567,7 +19588,7 @@ body.climate-layer-on #tools{z-index:44}
       }
       if (runEl.hidden) return;
       var k = e.key;
-      if (k >= '1' && k <= '4') { pick(+k - 1); e.preventDefault(); return; }
+      if (k >= '1' && k <= '4') { pickNumber(+k - 1); e.preventDefault(); return; }
       if (k === 'Enter') { next(); e.preventDefault(); return; }
       if (k === 'f' || k === 'F') {
         var it = qs[at];
