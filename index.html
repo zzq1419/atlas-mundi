@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="build" content="2026-11-29-F">
+<meta name="build" content="2026-11-30-A">
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/favicon.png">
 <!-- OBS 是图片/音频/贴图的唯一源站。提早点亮 DNS 和 TLS：
@@ -8564,7 +8564,7 @@ body.climate-layer-on #tools{z-index:44}
       uDispK: { value: 0 },
       uElevPx: { value: new THREE.Vector2(1 / 2048, 1 / 1024) },
       /* 气候实验室的「单类隔离」：索引图（R = 柯本序号 + 1，G = 高原标记）
-         当遮罩用，选中的类保持原色、其余压到 10% 透出来当参照。
+         当遮罩用：选中的类贴回球面，其余陆地透出卫星底图当参照，不洗白。
          uSoloOn = 0 时整段不参与计算，行为和没有这个功能之前一模一样。 */
       uLayerIdx: { value: null },
       uIdxPx: { value: new THREE.Vector2(1 / 4096, 1 / 2048) },
@@ -8842,17 +8842,18 @@ body.climate-layer-on #tools{z-index:44}
       '  if (uLayerMix > 0.001) {',
       '    vec4 lc = texture2D(uLayerMap, vUv);',
       /* ---------- 单类隔离（气候实验室） ----------
-         索引图给的是每个像素的柯本序号，选了某一类就只让这一类保持原色，
-         其余压到 10% —— 既看得到它的分布，又留着大陆轮廓当参照。
+         索引图给的是每个像素的柯本序号，选了某一类就只让这一类贴回球面，
+         其余陆地透出卫星底图 —— 既看得到分布，又不把海岸洗成一圈白边。
          高原山地（H）在教材口径里不是柯本类别，是构建时烘在 G 通道的标记：
          选它时按 G 判，选别的类时把高原像素排除掉（否则青藏高原会因为
          R 上仍是 Dwc 而被算进亚寒带针叶林里）。 */
       '    vec3 layerCol = s2l(lc.rgb);',
+      '    float layerA = lc.a;',
       /* ---------- 单类隔离（气候实验室） ----------
-         索引图给的是每个像素的柯本序号。选中一类时**不退回卫星底图**：
-         整张气候图还在，选中的保持原色，其余洗到很淡的浅色（像地图册的
-         淡底），这一类的分布一眼就能从满球淡色里挑出来。
-         高原山地（H）在教材口径里不是柯本类别，是构建时烘在 G 通道的标记。 */
+         索引图给的是每个像素的柯本序号。选中一类时只让这一类贴回球面，
+         其余陆地直接透出卫星底图 —— 不再把别的类洗成 78% 白。
+         原来那种洗白会在 0.5° 海岸掩膜上留下一圈马赛克白边，用户第一眼
+         就当成"图层坏了"；而且淡色残影还会被误认成选中的类。 */
       '    if (uSoloOn > 0.5) {',
       '      vec4 ix = texture2D(uLayerIdx, vUv);',
       '      float cid = floor(ix.r * 255.0 + 0.5);',
@@ -8866,7 +8867,10 @@ body.climate-layer-on #tools{z-index:44}
       '        }',
       '        if (uSoloExam > 0.5 && gpl > 127.5) hit = 0.0;',
       '      }',
-      '      layerCol = mix(mix(layerCol, vec3(1.0), 0.78), layerCol, hit);',
+      '      layerA *= hit;',
+      /* 选中一类时把底图压暗：卫星影像里植被本身也是绿的，不压暗的话
+         选中类和底图糊成一片，看起来就像"没选中/选错了"。 */
+      '      col *= 0.55;',
       '    }',
       /* ---------- 分区描边 ----------
          旧版气候图每块之间有细细的深色线，边界很清楚。新版贴图为了远景不闪
@@ -8893,7 +8897,7 @@ body.climate-layer-on #tools{z-index:44}
       '      float edge = smoothstep(0.025, 0.13, dmax);',
       '      layerCol = mix(layerCol, vec3(0.035, 0.055, 0.085), edge * 0.46);',
       '    }',
-      '    col = mix(col, layerCol * limb, lc.a * uLayerMix);',
+      '    col = mix(col, layerCol * limb, layerA * uLayerMix);',
       /* ---------- 地形山影 ----------
          地形图是分层设色，单看色块分不出"这是山坡、那是盆地"。
          这里乘一层预生成的山体阴影（西北 45° 光）：迎光坡提亮、背光坡压暗，
@@ -14181,7 +14185,7 @@ body.climate-layer-on #tools{z-index:44}
     /* ---------- 气候实验室：点图例，一个一个看分布 ----------
        索引图每个像素存的就是柯本序号，所以"只留这一类"完全可以在着色器里做，
        不用为 12 类各烘一张贴图（那是 12 × 1.2MB 的下载量）。
-       选中的类保持原色，其余压到 10% —— 既看清分布，又留着大陆轮廓当参照。 */
+       选中的类贴回球面，其余陆地透出卫星底图 —— 既看清分布，又不留白边。 */
     var climSolo = '';            // '' = 全部；'Dwa' 教材某类；'k24' 柯本某一类；'H' 高原
     var climIdxTex = null, climIdxFail = 0;
 
