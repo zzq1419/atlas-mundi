@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="build" content="2026-11-30-F">
+<meta name="build" content="2026-12-01-M">
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/favicon.png">
 <!-- OBS 是图片/音频/贴图的唯一源站。提早点亮 DNS 和 TLS：
@@ -3370,6 +3370,171 @@ body.climate-layer-on #tools{z-index:44}
   .tool-btn svg{width:14px;height:14px}
   .tool-btn .tl{display:none}
   .tg h3{margin-bottom:4px;font-size:9px}
+}
+
+/* ============================================================
+   答题模式 · 手机端（只有这一块是给窄屏的）
+   ------------------------------------------------------------
+   桌面样式一行没动 —— 全部写在 max-width:860px 里，
+   860 以上浏览器根本不会读到下面任何一条。
+
+   之前手机上最要命的一处：.ex-anscard 桌面是「96px 宽、两列竖排」的
+   左侧答题卡，860 断点把 .ex-shell 改成 column 之后它没跟着改，
+   于是 20 个格子直接铺满手机顶部（实测 96×451，占掉半屏），
+   题干被压到 y=521，选项要滑两屏才看得见。
+   现在整条改成底部横滑的一行，题目回到第一屏。
+   ============================================================ */
+@media (max-width:860px){
+  /* ---------- 选题页 ---------- */
+  .ex-setup{padding:calc(14px + env(safe-area-inset-top)) 0 0}
+  .ex-hrow{margin:0 0 2px;padding-right:96px}   /* 右边给"返回地球"让位 */
+  .ex-h1{font-size:20px}
+  .ex-earth{right:12px;top:calc(10px + env(safe-area-inset-top));
+    font-size:12.5px;padding:7px 12px}
+
+  /* 七个筛选行原来靠 space-evenly 均分剩下的高度，手机屏一高就被拉成
+     每行隔 60px 的大沟；改成紧凑堆叠，整页反而更短 */
+  .ex-fs{flex:0 0 auto;justify-content:flex-start;gap:15px;padding:16px 0 4px}
+  .ex-f>span{margin-bottom:7px;font-size:11.5px}
+
+  /* 手指点得中：chip 由 33 高提到 36，字号 12.5 → 13 */
+  .ex-chips{gap:7px}
+  .ex-chip{font-size:13px;padding:0 13px;min-height:36px;
+    display:inline-flex;align-items:center}
+
+  /* 下拉在手机上铺满整行：原来是 110px 的小按钮，手指很容易点偏；
+     铺满之后右边的大片空白也用上了 */
+  .ex-dd{display:block;width:100%}
+  .ex-dd-btn{width:100%;height:40px;font-size:14px;justify-content:space-between}
+  .ex-dd-caret{margin-left:auto}
+  .ex-dd-opt{font-size:14px;padding:11px 12px}
+  /* 中考的省、市并排两列，别各占一行把按钮挤下去 */
+  .ex-frow{display:flex;gap:8px;flex-wrap:nowrap}
+  .ex-frow .ex-dd{flex:1 1 0;min-width:0}
+
+  /* 难度：输入框 14px 在 iOS 上一点就整页放大，必须 ≥16px */
+  .ex-range{gap:10px;flex-wrap:wrap}
+  .ex-num{width:78px;height:40px;font-size:16px}
+  .ex-dash{font-size:14px}
+  .ex-rhint{font-size:12.5px}
+
+  /* 开始按钮贴底常驻：筛选区往上滚，它始终在手边 */
+  .ex-cta{position:sticky;bottom:0;z-index:6;margin-top:auto;
+    padding:10px 0 calc(12px + env(safe-area-inset-bottom));
+    background:#fff;box-shadow:0 -1px 0 rgba(20,24,31,.08)}
+  .ex-count{font-size:13px;margin:0 0 9px}
+  .ex-start{width:100%;height:50px;font-size:16px}
+  .ex-quick{gap:8px;margin-top:8px}
+  .ex-quick button{font-size:13.5px;padding:12px 0;min-height:44px}
+
+  /* ---------- 答题页 ---------- */
+  #exam[data-page="run"] .ex-left,
+  #exam[data-page="done"] .ex-left{padding:0 16px}
+  .ex-top{padding:calc(10px + env(safe-area-inset-top)) 0 8px;gap:10px}
+  .ex-idx{font-size:12.5px}
+  .ex-x{font-size:12.5px;padding:7px 12px}
+  .ex-main{padding:2px 0 8px}
+  .ex-col{padding:8px 0 10px}
+
+  .ex-meta{gap:6px;margin:0 0 11px}
+  .ex-tag{font-size:11px;padding:4px 7px}
+  .ex-q{font-size:17px;line-height:1.85;margin:0 0 14px}
+  .ex-mat{font-size:14.5px;line-height:1.9;margin:0 0 14px;padding:0 0 0 12px}
+  .ex-grp{gap:18px}
+  .ex-mi-q{font-size:16.5px;line-height:1.8;margin:0 0 10px}
+  .ex-mi-no{font-size:15px}
+
+  /* 选项：46 高、15.5 字，一行中文大约 18 字，不会缩成一团 */
+  .ex-opts{gap:8px}
+  .ex-opt{font-size:15.5px;line-height:1.6;min-height:46px;padding:11px 13px;gap:9px}
+  .ex-opt .k{width:15px;font-size:13px}
+
+  .ex-ans,.ex-exp{padding:12px 13px}
+  .ex-ans p{font-size:14px;line-height:1.95}
+  .ex-exp p{font-size:13.5px;line-height:1.9}
+  .ex-mat-table{font-size:12.5px}
+  .ex-mat-table th,.ex-mat-table td{padding:5px 9px}
+  .ex-mat-fig{max-height:46vh}
+  .ex-qfig{max-height:32vh}
+  .ex-reveal{font-size:13px;padding:10px 16px}
+  .ex-judge{gap:22px;margin-top:16px}
+  .ex-judge button{width:58px;height:58px}
+
+  /* —— 答题卡：顶部大块 → 底部一行横滑 ——
+     order:2 让它排到 .ex-left 之后（DOM 里它在前面），
+     桌面那条 flex-direction:column 是 860 断点加的，这里正好接管 */
+  .ex-anscard{order:2;flex:0 0 auto;width:100%;height:auto;max-height:none;
+    padding:7px 16px calc(7px + env(safe-area-inset-bottom));
+    overflow-x:auto;overflow-y:hidden;
+    border-top:1px solid rgba(20,24,31,.09);background:#fff;
+    -webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .ex-anscard::-webkit-scrollbar{display:none}
+  .ex-anscard .cn{display:flex;gap:6px;grid-template-columns:none;
+    width:max-content;padding-right:4px}
+  .ex-cn{flex:0 0 auto;width:40px;padding:0;height:34px;font-size:12.5px;
+    display:flex;align-items:center;justify-content:center;border-radius:8px}
+
+  /* 底部按钮：收藏靠左、上一题/下一题平分剩下的宽度 */
+  .ex-foot{padding:8px 0 8px;border-top:0}
+  .ex-foot-row{gap:8px}
+  .ex-btn{font-size:14px;padding:0 14px;min-height:44px;
+    display:inline-flex;align-items:center;justify-content:center}
+  #ex-prev,#ex-next{flex:1 1 0;min-width:0}
+  .ex-sp{display:none}
+
+  /* ---------- 交卷页 ---------- */
+  /* 竖屏只有一屏内容时，靠顶会让下半屏空一大片；保持桌面那套垂直居中。
+     错题列表变长时 .ex-done 会自己长高、外层滚动，不会把顶部裁掉。 */
+  .ex-done{padding:calc(20px + env(safe-area-inset-top)) 0 20px}
+  .ex-rate{font-size:44px}
+  .ex-dsub{font-size:12.5px;margin:8px 0 18px}
+  .ex-dgrid{gap:7px;margin-bottom:18px}
+  .ex-dcell{padding:12px 4px}
+  .ex-dcell b{font-size:18px}
+  .ex-wrow{font-size:12.5px}
+  .ex-done .ex-start{width:100%;height:48px;font-size:15.5px}
+
+  /* ---------- 错题本 / 收藏 弹层：整屏铺开 ---------- */
+  .ex-pick{padding:0}
+  .ex-pick-box{width:100%;height:100%;max-height:100%;border-radius:0}
+  .ex-pick-hd{padding:calc(14px + env(safe-area-inset-top)) 16px 12px;gap:8px;flex-wrap:wrap}
+  .ex-pick-sub{font-size:12px}
+  .ex-pick-list{padding:10px 16px;gap:8px}
+  .ex-pick-q{font-size:13.5px;line-height:1.65}
+  .ex-pick-row{padding:11px 12px}
+  .ex-pick-ft{padding:10px 16px calc(12px + env(safe-area-inset-bottom))}
+
+  /* ---------- 图集放大层 ---------- */
+  .ex-lb-cap{padding:0 16px 18px}
+  .ex-lb-cap b{font-size:17px}
+  .ex-lb-x{right:12px;top:calc(12px + env(safe-area-inset-top));width:34px;height:34px}
+  .ex-lb-nav{width:34px;height:34px}
+  .ex-lb-nav.l{left:10px}
+  .ex-lb-nav.r{right:10px}
+}
+
+/* 横屏手机：高度只有 380 上下，竖向不能再按竖屏的比例给留白 */
+@media (max-width:860px) and (max-height:480px){
+  .ex-setup{padding-top:8px}
+  .ex-fs{gap:12px;padding:10px 0 2px}
+  .ex-start{height:44px}
+  .ex-cta{padding:8px 0 8px}
+  .ex-quick{margin-top:6px}
+  .ex-quick button{min-height:38px;padding:8px 0}
+  .ex-col{padding:4px 0 6px}
+  .ex-q{font-size:16px}
+  .ex-mat{line-height:1.8}
+  .ex-anscard{padding:5px 12px}
+  .ex-cn{height:30px;width:36px}
+  /* 横屏可视高度只有 ~250px：贴底常驻的开始按钮会占掉小半屏、
+     还让正在滚的控件被截成半截。这里让它回到文档流，滚到底自然出现。 */
+  .ex-cta{position:static;margin-top:14px;box-shadow:none;padding:6px 0 10px}
+  /* 横屏宽度有余量，下拉别一路铺到 1000px 宽，看着像输入框 */
+  .ex-dd{max-width:560px}
+  /* 横屏宽度富余：别再让"上一题/下一题"各撑半个屏，
+     收藏留左、按钮靠右，中间用 .ex-sp 撑开 */
+  .ex-sp{display:block;flex:1}
+  #ex-prev,#ex-next{flex:0 0 auto;min-width:112px}
 }
 
 </style>
