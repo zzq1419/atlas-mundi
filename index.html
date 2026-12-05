@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="build" content="2026-12-05-T">
+<meta name="build" content="2026-12-05-U">
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/favicon.png">
 <!-- OBS 是图片/音频/贴图的唯一源站。提早点亮 DNS 和 TLS：
@@ -14352,8 +14352,16 @@ body.climate-layer-on #tools{z-index:44}
 
     /* ---------- 今日云图 ----------
        数据由 scripts/fetch_cloud.py 抓 NASA GIBS 的 VIIRS 每日真彩色合成，
-       存成 assets/tex/cloud-today.webp（OBS 优先、同仓兜底）。
-       这里只做一件事：点开时把日面贴图换成它，关掉时换回来。
+       把云提取出来叠在 earth-day.webp 上，存成 assets/tex/cloud-today.webp
+       （OBS 优先、同仓兜底）。这里只做一件事：点开时换贴图，关掉时换回来。
+
+       为什么不直接拿真彩色当底图：12 月的北极是极夜，整片没有数据，
+       极轨扫描还留下条带缺口，贴到球上就是一片黑。补纯色会留下阶梯硬边。
+       叠在底图上之后，没有云的地方自然露出底图的冰盖和海洋。
+
+       因为成品是"底图 + 白云"，uOceanFix 那张彩色增益图会把白云染成
+       青一块紫一块（它是给底图修拼接缝的，逐像素带颜色偏移），
+       所以云图模式下要换成中性值。
 
        为什么不走 uLayerMap 那套专题图层：那套带着图例面板、地形隆起、
        淡入淡出和 lgCur 状态机，云图一样都不需要；挂上去反而要在每条
@@ -14362,11 +14370,10 @@ body.climate-layer-on #tools{z-index:44}
       var bc = document.getElementById('btn-cloud');
       if (!bc) return;
       var tex = null, loading = false, on = false, saved = null, dateTxt = '';
+      var tex8k = null, loading8 = false;
       var neutralFix = null;
 
-      /* uOceanFix 是针对 earth-day.webp 那条 41°N 拼接缝算出来的低频色差修正，
-         shader 里无差别乘在整张贴图上。云图是另一份数据，被它一乘，
-         海面会整体发紫 —— 换成"gain=1.0"的中性值，等于不修正。 */
+      /* 中性增益：shader 里是 texture*1.6+0.4，96/255*1.6+0.4 = 1.0 */
       function getNeutralFix() {
         if (!neutralFix) {
           neutralFix = new THREE.DataTexture(
@@ -14390,8 +14397,8 @@ body.climate-layer-on #tools{z-index:44}
         var u = globe.earthMat && globe.earthMat.uniforms;
         if (!u) return;
         if (v) {
-          /* 8K 那张是另一份贴图，uMixB 已经淡到它上面了 —— 只换 dayMap
-             屏幕上不会有任何变化，两个都得换，并把 mix 归零。 */
+          /* dayMapB 是放大时才淡入的那张 8K。云图也有 8K 版：没下完先用 4K，
+             反正同一张图；下完再换上，贴近看才不糊。 */
           if (!saved) {
             saved = {
               a: u.dayMap.value, b: u.dayMapB.value,
@@ -14399,8 +14406,8 @@ body.climate-layer-on #tools{z-index:44}
             };
           }
           u.dayMap.value = tex;
-          u.dayMapB.value = tex;
-          u.uMixB.value = 0;
+          u.dayMapB.value = tex8k || tex;
+          u.uMixB.value = saved.m;
           u.uOceanFix.value = getNeutralFix();
         } else if (saved) {
           u.dayMap.value = saved.a;
@@ -14431,6 +14438,32 @@ body.climate-layer-on #tools{z-index:44}
         })();
       }
 
+      /* 8K 版：只在放大时才用得上，所以等 4K 出来了再悄悄下。
+         设置和 earth-day-8k.webp 一样 —— 无 mipmap，省掉最贵的那步。 */
+      function load8k() {
+        if (tex8k || loading8 || !globe.can8k) return;
+        loading8 = true;
+        var bases = (OBS_BASE ? [OBS_BASE + 'assets/tex/'] : []).concat(['assets/tex/']);
+        var q = dateTxt ? ('?v=' + dateTxt.replace('/', '-')) : '';
+        var loader = new THREE.TextureLoader();
+        loader.setCrossOrigin('anonymous');
+        var i = 0;
+        (function next() {
+          if (i >= bases.length) { loading8 = false; return; }
+          loader.load(bases[i++] + 'cloud-today-8k.webp' + q, function (t) {
+            t.anisotropy = 1;
+            t.generateMipmaps = false;
+            t.minFilter = THREE.LinearFilter;
+            t.magFilter = THREE.LinearFilter;
+            t.needsUpdate = true;
+            tex8k = t;
+            loading8 = false;
+            var u = globe.earthMat && globe.earthMat.uniforms;
+            if (u && on) u.dayMapB.value = tex8k;
+          }, undefined, next);
+        })();
+      }
+
       /* 日期只用于提示和缓存键；拿不到就只说"今日云图" */
       var metaP = fetchAny('assets/tex/cloud-meta.json').then(function (m) {
         if (m && m.date) {
@@ -14441,7 +14474,7 @@ body.climate-layer-on #tools{z-index:44}
 
       bc.addEventListener('click', function () {
         if (on) { apply(false); if (window.__tipHide) window.__tipHide(); return; }
-        if (tex) { apply(true); if (window.__tipHide) window.__tipHide(); return; }
+        if (tex) { apply(true); load8k(); if (window.__tipHide) window.__tipHide(); return; }
         if (loading) return;
         if (!globe.earthMat) { tip('地球还在加载'); return; }
         loading = true;
@@ -14454,6 +14487,7 @@ body.climate-layer-on #tools{z-index:44}
             /* 夜晚模式整球是灯光贴图，云图会完全看不见，先退回白天 */
             if (globe.nightTarget > 0.5 && globe.setNightOn) globe.setNightOn(false);
             apply(true);
+            load8k();
             if (window.__tipHide) window.__tipHide();
           });
         });
