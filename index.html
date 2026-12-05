@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="build" content="2026-12-01-M">
+<meta name="build" content="2026-12-05-S">
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/favicon.png">
 <!-- OBS 是图片/音频/贴图的唯一源站。提早点亮 DNS 和 TLS：
@@ -11736,9 +11736,13 @@ body.climate-layer-on #tools{z-index:44}
        之后点进去就是纹理球，跟"重开一次浏览器"的效果一样。 */
     function planetTex(name) {
       if (PLANET_TEX[name]) return PLANET_TEX[name];
-      /* 只走同源相对路径：这批贴图在 OBS 上没有（实测 404），
-         多问一次就白等一轮；而且跨域图会被标记成污染纹理。 */
-      var tex = solarLoad(['assets/planets/' + name]);
+      /* 双源：OBS 优先、同仓兜底。
+         这批贴图原先只走同源，因为 OBS 上确实没有（实测 404）。
+         后来在弱网下实测：同源只有 8~16KB/s，0.45MB 要等 50 秒，
+         点进太阳系就是一片黑球；补传到 OBS 之后同样体积 1~2 秒。
+         跨域不会污染纹理：solarLoad 对 https 设了 crossOrigin，
+         OBS 返回 Access-Control-Allow-Origin: *。 */
+      var tex = solarLoad(solarUrls('assets/planets/' + name));
       PLANET_TEX[name] = tex;
       return tex;
     }
