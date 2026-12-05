@@ -3721,6 +3721,12 @@ body.climate-layer-on #tools{z-index:44}
           </svg>
           <span class="tl">显示地形起伏</span>
         </button>
+        <button class="tool-btn" id="btn-cloud" type="button" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M7.1 18.3h9.8a3.1 3.1 0 0 0 .1-6.2 4.4 4.4 0 0 0-8.3-.8 3.5 3.5 0 0 0-1.6 7z"/>
+          </svg>
+          <span class="tl">显示今日云图</span>
+        </button>
       </div>
     </section>
 
@@ -14343,6 +14349,116 @@ body.climate-layer-on #tools{z-index:44}
         if (window.__tipHide) window.__tipHide();
       });
     }
+
+    /* ---------- 今日云图 ----------
+       数据由 scripts/fetch_cloud.py 抓 NASA GIBS 的 VIIRS 每日真彩色合成，
+       存成 assets/tex/cloud-today.webp（OBS 优先、同仓兜底）。
+       这里只做一件事：点开时把日面贴图换成它，关掉时换回来。
+
+       为什么不走 uLayerMap 那套专题图层：那套带着图例面板、地形隆起、
+       淡入淡出和 lgCur 状态机，云图一样都不需要；挂上去反而要在每条
+       分支里加判断，改一处崩三处的概率不低。 */
+    (function bindCloud() {
+      var bc = document.getElementById('btn-cloud');
+      if (!bc) return;
+      var tex = null, loading = false, on = false, saved = null, dateTxt = '';
+      var neutralFix = null;
+
+      /* uOceanFix 是针对 earth-day.webp 那条 41°N 拼接缝算出来的低频色差修正，
+         shader 里无差别乘在整张贴图上。云图是另一份数据，被它一乘，
+         海面会整体发紫 —— 换成"gain=1.0"的中性值，等于不修正。 */
+      function getNeutralFix() {
+        if (!neutralFix) {
+          neutralFix = new THREE.DataTexture(
+            new Uint8Array([96, 96, 96, 255]), 1, 1, THREE.RGBAFormat);
+          neutralFix.needsUpdate = true;
+        }
+        return neutralFix;
+      }
+
+      function tip(t) { __setTip(bc, t); }
+      function baseTip() {
+        return (on ? '回到卫星影像' : '显示今日云图') +
+               (dateTxt ? '（' + dateTxt + '）' : '');
+      }
+
+      function apply(v) {
+        on = v;
+        bc.classList.toggle('on', v);
+        bc.setAttribute('aria-pressed', v ? 'true' : 'false');
+        tip(baseTip());
+        var u = globe.earthMat && globe.earthMat.uniforms;
+        if (!u) return;
+        if (v) {
+          /* 8K 那张是另一份贴图，uMixB 已经淡到它上面了 —— 只换 dayMap
+             屏幕上不会有任何变化，两个都得换，并把 mix 归零。 */
+          if (!saved) {
+            saved = {
+              a: u.dayMap.value, b: u.dayMapB.value,
+              m: u.uMixB.value, o: u.uOceanFix.value
+            };
+          }
+          u.dayMap.value = tex;
+          u.dayMapB.value = tex;
+          u.uMixB.value = 0;
+          u.uOceanFix.value = getNeutralFix();
+        } else if (saved) {
+          u.dayMap.value = saved.a;
+          u.dayMapB.value = saved.b;
+          u.uMixB.value = saved.m;
+          u.uOceanFix.value = saved.o;
+        }
+      }
+
+      function load(cb) {
+        var bases = (OBS_BASE ? [OBS_BASE + 'assets/tex/'] : []).concat(['assets/tex/']);
+        /* 这张图每天换一次，URL 不变就会被缓存住；拿日期当版本号正好。 */
+        var q = dateTxt ? ('?v=' + dateTxt.replace('/', '-')) : '';
+        var loader = new THREE.TextureLoader();
+        loader.setCrossOrigin('anonymous');
+        var i = 0;
+        (function next() {
+          if (i >= bases.length) { cb(false); return; }
+          loader.load(bases[i++] + 'cloud-today.webp' + q, function (t) {
+            /* 不要设 colorSpace：这个 shader 自己把贴图当 sRGB 解码
+               （见片元里的 s2l），three 再转一次就是双重转换，整颗球发紫。
+               earth-day.webp 走的是同一条路，保持一致。 */
+            t.anisotropy = 4;
+            t.needsUpdate = true;
+            tex = t;
+            cb(true);
+          }, undefined, next);
+        })();
+      }
+
+      /* 日期只用于提示和缓存键；拿不到就只说"今日云图" */
+      var metaP = fetchAny('assets/tex/cloud-meta.json').then(function (m) {
+        if (m && m.date) {
+          dateTxt = m.date.slice(5).replace('-', '/');
+          if (!on) tip(baseTip());
+        }
+      }).catch(function () {});
+
+      bc.addEventListener('click', function () {
+        if (on) { apply(false); if (window.__tipHide) window.__tipHide(); return; }
+        if (tex) { apply(true); if (window.__tipHide) window.__tipHide(); return; }
+        if (loading) return;
+        if (!globe.earthMat) { tip('地球还在加载'); return; }
+        loading = true;
+        tip('正在加载云图…');
+        /* 等 meta 落定再加载：版本号来自它，读不到就用无参 URL */
+        metaP.then(function () {
+          load(function (ok) {
+            loading = false;
+            if (!ok) { tip('云图加载失败'); return; }
+            /* 夜晚模式整球是灯光贴图，云图会完全看不见，先退回白天 */
+            if (globe.nightTarget > 0.5 && globe.setNightOn) globe.setNightOn(false);
+            apply(true);
+            if (window.__tipHide) window.__tipHide();
+          });
+        });
+      });
+    })();
 
     /* ---------- 专题图层：气候带 / 地形 ----------
        两张等距柱状贴图，叠在地球着色器上（uLayerMap + uLayerMix）。
