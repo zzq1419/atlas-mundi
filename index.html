@@ -8432,15 +8432,18 @@ body.climate-layer-on #tools{z-index:44}
     'climate-tiny.webp': 'c17cc8e9',
     'climate.webp': 'bf19be1f',
     'climate_idx.png': '9985acdc',
-    'temp-annual-lo.webp': 'c07a9bca',
-    'temp-annual-tiny.webp': 'fb5ba08b',
-    'temp-annual.webp': 'b1dd6eaa',
-    'temp-jan-lo.webp': '5d74acfd',
-    'temp-jan-tiny.webp': 'b8456e9a',
-    'temp-jan.webp': '22303781',
-    'temp-jul-lo.webp': '943bac2c',
-    'temp-jul-tiny.webp': '27b43dfc',
-    'temp-jul.webp': '2ac8f6f8',
+    'temp-annual-data.bin': 'a1bfbf4c',
+    'temp-annual-lo.webp': '96df3c1d',
+    'temp-annual-tiny.webp': 'f4bdf88d',
+    'temp-annual.webp': '1b08f1b1',
+    'temp-jan-data.bin': 'f0c6b071',
+    'temp-jan-lo.webp': '93d5c066',
+    'temp-jan-tiny.webp': '1cbcf5a0',
+    'temp-jan.webp': 'a2732c0e',
+    'temp-jul-data.bin': 'cbd89a8c',
+    'temp-jul-lo.webp': '9a3b1d5d',
+    'temp-jul-tiny.webp': 'af5352f3',
+    'temp-jul.webp': 'd13a883d',
     'temp.webp': 'dc0c15ce',
     'terrain-elev.webp': 'fe1f0aec',
     'terrain-lo.webp': '1439af05',
@@ -8784,6 +8787,10 @@ body.climate-layer-on #tools{z-index:44}
          气候贴图海洋处 alpha=0，于是海面仍透出底下的卫星影像；
          地形贴图不透明，整颗球换成地图册式的高程着色。 */
       uLayerMap: { value: null },
+      /* 气温层：数据贴图（R16 归一化温度）+ 27 档调色板 + 开关 */
+      uTempMap: { value: null },
+      uTempLut: { value: null },
+      uTempOn: { value: 0 },
       uLayerMix: { value: 0 },
       /* 地形起伏（地形图层专用）。
          uShadeMap 是构建时按 assets/tex/elev.png 烘出来的山体阴影图
@@ -8916,6 +8923,9 @@ body.climate-layer-on #tools{z-index:44}
       'uniform float uTone;',
       'uniform vec3 uLight;',
       'uniform sampler2D uLayerMap;',
+      'uniform sampler2D uTempMap;',
+      'uniform sampler2D uTempLut;',
+      'uniform float uTempOn;',
       'uniform float uLayerMix;',
       'uniform sampler2D uShadeMap;',
       'uniform sampler2D uElevMap;',
@@ -9091,6 +9101,23 @@ body.climate-layer-on #tools{z-index:44}
          显示图的情况，序号一比就串类。颜色匹配天然跟着当前贴图走。 */
       '    vec3 layerCol = s2l(lc.rgb);',
       '    float layerA = lc.a;',
+      /* ---------- 气温层：颜色与等温线按屏幕像素现算 ----------
+         8K 颜色贴图在最大缩放下一个纹素会被放大到 2~3 个屏幕像素，
+         边界就成马赛克了。这里改成读温度数据贴图（R16 归一化，0.0018℃/级），
+         档位色查 27×1 调色板、等温线用屏幕空间导数定宽 ——
+         放大多少倍，线都是 1~2 个屏幕像素，色块边界都是解析的等值线。
+         uLayerMap 仍然负责海岸线 alpha（8K 陆地覆盖率），其 RGB 只在
+         数据贴图到位前当兜底配色。 */
+      '    if (uTempOn > 0.5) {',
+      '      float tv = texture2D(uTempMap, vUv).r;',
+      '      float ti = clamp(floor((tv + 68.0) / 4.0), 0.0, 26.0);',
+      '      vec3 tc = s2l(texture2D(uTempLut, vec2((ti + 0.5) / 27.0, 0.5)).rgb);',
+      '      float tg = max(fwidth(tv), 1e-5);',
+      '      float td = min(min(abs(tv), abs(tv - 10.0)), abs(tv - 20.0)) / tg;',
+      '      float ta = clamp(1.15 - td, 0.0, 1.0) * 0.72;',
+      '      tc = mix(tc, s2l(vec3(0.078, 0.125, 0.180)), ta);',
+      '      layerCol = tc;',
+      '    }',
       /* ---------- 单类隔离（气候实验室） ----------
          选中一类时只让这一类贴回球面，其余陆地直接透出卫星底图 ——
          不再把别的类洗成 78% 白；洗白会在 0.5° 海岸掩膜上留下马赛克白边。 */
@@ -14785,6 +14812,79 @@ body.climate-layer-on #tools{z-index:44}
       var lo = (!LG_HI || lgMaxTexSize() < 8192);
       return 'temp-' + v + (lo ? '-lo' : '') + '.webp';
     }
+
+    /* ---------- 气温层的数据贴图（着色器现算的分辨率不再受 8K 限制）----------
+       8K 颜色贴图在最大缩放下一个纹素占到 2~3 个屏幕像素，边界就是马赛克。
+       改法是把 5′ 的原值（float16→这里用 R16 归一化，0.0018℃ 一级）做成
+       4096×2048 的单通道数据贴图，片元着色器按地面值现查档色、
+       用 fwidth 按屏幕像素画 0/10/20℃ 等温线 —— 放大多少倍都锐利。
+       颜色贴图（webp）仍保留：首屏兜底色 + 海岸线 alpha（8K 陆地覆盖率）。 */
+    var TEMP_DW = 4096, TEMP_DH = 2048;
+    function mTmpLutInitSafe() {
+      if (typeof THREE !== 'undefined' && globe.earthMat) tempLutInit();
+    }
+    var tempData = {}, tempDataPend = {}, tempLut = null;
+    function tempLutInit() {
+      if (tempLut) return;
+      var n = TEMP_PAL.length;
+      var a = new Uint8Array(n * 4);
+      for (var i = 0; i < n; i++) {
+        var h = TEMP_PAL[i];
+        a[i * 4]     = parseInt(h.slice(1, 3), 16);
+        a[i * 4 + 1] = parseInt(h.slice(3, 5), 16);
+        a[i * 4 + 2] = parseInt(h.slice(5, 7), 16);
+        a[i * 4 + 3] = 255;
+      }
+      tempLut = new THREE.DataTexture(a, n, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+      tempLut.magFilter = THREE.NearestFilter;
+      tempLut.minFilter = THREE.NearestFilter;
+      tempLut.generateMipmaps = false;
+      tempLut.needsUpdate = true;
+      if (globe.earthMat) globe.earthMat.uniforms.uTempLut.value = tempLut;
+    }
+    /* 只有气温层开着、且该时段的数值贴图已到，才切到现算；否则用颜色贴图兜底 */
+    function tempDataApply() {
+      var m = globe.earthMat;
+      if (!m) return;
+      var t = tempData[tempVar];
+      if (lgCur === 'temp' && t) {
+        m.uniforms.uTempMap.value = t;
+        m.uniforms.uTempOn.value = 1;
+      } else {
+        m.uniforms.uTempOn.value = 0;
+      }
+    }
+    function tempDataLoad(v, cb) {
+      if (tempData[v]) { if (cb) cb(tempData[v]); return; }
+      if (tempDataPend[v]) { if (cb) tempDataPend[v].push(cb); return; }
+      tempDataPend[v] = cb ? [cb] : [];
+      var ver = TEX_VER['temp-' + v + '-data.bin'];
+      var url = 'assets/tex/temp-' + v + '-data.bin' + (ver ? ('?v=' + ver) : '');
+      fetch(url).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.arrayBuffer();
+      }).then(function (buf) {
+        if (typeof THREE === 'undefined') throw new Error('three 未就绪');
+        if (buf.byteLength !== TEMP_DW * TEMP_DH * 2) throw new Error('长度不对：' + buf.byteLength);
+        /* 半精度原值（℃）：three 认 RED+HALF_FLOAT→R16F，WebGL2 里可线性过滤。
+           （别用 RedFormat+UnsignedShort/内部格式 'R16'：three 的格式表里没有它，
+            会退化成非法组合，采样恒 0，整块地图变深紫。） */
+        var T = new THREE.DataTexture(new Uint16Array(buf), TEMP_DW, TEMP_DH,
+                                      THREE.RedFormat, THREE.HalfFloatType);
+        T.minFilter = THREE.LinearFilter;
+        T.magFilter = THREE.LinearFilter;
+        T.wrapS = THREE.ClampToEdgeWrapping;
+        T.wrapT = THREE.ClampToEdgeWrapping;
+        T.generateMipmaps = false;
+        T.needsUpdate = true;
+        tempData[v] = T;
+        var q = tempDataPend[v] || []; tempDataPend[v] = null;
+        for (var i = 0; i < q.length; i++) q[i](T);
+      }).catch(function (e) {
+        try { console.warn('[temp] 数值贴图不可用，继续用颜色贴图：' + (e && e.message)); } catch (x) {}
+        tempDataPend[v] = null;
+      });
+    }
     function lgLoad(name, cb) {
       if (name === 'temp') {
         var tf = tempFileOf(tempVar);
@@ -15097,6 +15197,7 @@ body.climate-layer-on #tools{z-index:44}
     function tempSetVar(v) {
       if (tempVar === v || !globe.earthMat || lgCur !== 'temp') return;
       tempVar = v;
+      globe.earthMat.uniforms.uTempOn.value = 0;   /* 新时段的数值没到时先看颜色贴图 */
       lgLegend('temp');
       var tiny = lgFile['temp-' + v + '-tiny.webp'];
       if (tiny) globe.earthMat.uniforms.uLayerMap.value = tiny;
@@ -15109,6 +15210,8 @@ body.climate-layer-on #tools{z-index:44}
         whenIdle(function () { lgUpload('temp'); });
         if (globe.syncBorderColor) globe.syncBorderColor();
       });
+      mTmpLutInitSafe();
+      tempDataLoad(v, function () { tempDataApply(); });
     }
 
     /* 口径切换的两个小胶囊，塞在图例标题右边。 */
@@ -15235,7 +15338,10 @@ body.climate-layer-on #tools{z-index:44}
       /* 关图层 = 关掉"只看某一类"，否则下次开起来会莫名其妙还是隔离状态 */
       climSolo = '';
       climSoloApply();
-      if (globe.earthMat) globe.earthMat.uniforms.uEdgeOn.value = 0;
+      if (globe.earthMat) {
+        globe.earthMat.uniforms.uEdgeOn.value = 0;
+        globe.earthMat.uniforms.uTempOn.value = 0;
+      }
       lgFade(0, 260);
       if (lgEl) { lgEl.classList.remove('on'); lgEl.setAttribute('aria-hidden', 'true'); }
       lgSync();
@@ -15260,6 +15366,9 @@ body.climate-layer-on #tools{z-index:44}
          点下去什么都没变，用户只会以为按钮坏了。 */
       lgCur = name;
       globe.layerName = name;
+      /* 从气温层直接切到别的图层（不经过 lgClose）时，必须把现算开关关掉，
+         否则气候/地形会套着气温的档色和等温线画出来 */
+      if (name !== 'temp') globe.earthMat.uniforms.uTempOn.value = 0;
       climSolo = '';
       climSoloApply();
       lgLegend(name);
@@ -15286,6 +15395,11 @@ body.climate-layer-on #tools{z-index:44}
            先让按钮和图例立刻给反馈，贴图随后淡入。 */
         whenIdle(function () { lgUpload(name); });
         if (name === 'climate') climIdxLoad(function () {});
+        /* 气温：颜色贴图先铺上（兜底 + 海岸 alpha），数值贴图到了再切锐利渲染 */
+        if (name === 'temp') {
+          mTmpLutInitSafe();
+          tempDataLoad(tempVar, function () { tempDataApply(); });
+        }
         /* 地形：把山影图也备上。164KB，通常已经在预热里下好了。 */
         if (name === 'terrain') lgShadeLoad(null);
         if (globe.syncBorderColor) globe.syncBorderColor();

@@ -53,6 +53,11 @@ W, H = 8192, 4096
 W_LO, H_LO = 4096, 2048
 W_TINY, H_TINY = 1024, 512
 
+# 数值贴图（给片元着色器现算用）：4096×2048，IEEE half（R16F），单位 ℃。
+# 行序南→北（v=0 在南），直接存半精度原值 —— 三.js 支持 RED+HALF_FLOAT→R16F 且可线性过滤；
+# R16 归一化那条路 three 不认内部格式（试过 internalFormat='R16'，被当不存在并报 GL_INVALID_ENUM）。
+DW, DH = 4096, 2048
+
 # 分档：-68℃ 起每 4℃ 一档，到 40℃ 共 27 档
 # （实测范围：年均 -54.7~31.1，1 月 -46.0~34.1，7 月 -68.5~39.7 —— 7 月南极内陆最低）
 T_MIN, T_MAX, T_STEP = -68.0, 40.0, 4.0
@@ -134,6 +139,9 @@ def fill_nan_nearest(a):
 def make_field(a):
     """源网格 → 输出网格（双三次），返回 float32 (H, W) °C。"""
     filled = fill_nan_nearest(a)
+    # 与数值贴图同一档平滑（σ=1.6 格）：颜色兜底贴图和着色器现算的等温线
+    # 必须走同一份场，否则数值贴图到位切换的那一下线会"跳"一下。
+    filled = cv2.GaussianBlur(filled, (0, 0), 1.6)
     up = cv2.resize(filled, (W, H), interpolation=cv2.INTER_CUBIC)
     return up
 
@@ -166,6 +174,25 @@ def render(field, land, pal):
     return out
 
 
+def save_data(name, src):
+    """把 5′ 原场重采样到 4096×2048，R16 归一化写出 .bin（给着色器现算用）。
+
+    为什么不是 8K 颜色贴图：最大缩放下 8K 的一个纹素要摊到 2~3 个屏幕像素，
+    档位边界就成了马赛克。片元着色器拿着连续的温度值现查档色、用 fwidth
+    按屏幕像素画等温线，放大多少倍都锐利；数据精度 112℃/65535 ≈ 0.0017℃/级，
+    比 4℃ 档宽小三个数量级，边界位置误差远小于一个像素。
+    """
+    filled = fill_nan_nearest(src)
+    # 5′ 原值带地形噪声，等温线放大后抖成锯齿。σ≈1.6 格（0.13°、约 15 km）
+    # 只抹掉像素级毛刺，保留青藏高原/山脉的大尺度形态，等温线才像教材上的平滑曲线。
+    filled = cv2.GaussianBlur(filled, (0, 0), 1.6)
+    small = cv2.resize(filled, (DW, DH), interpolation=cv2.INTER_AREA)
+    q = np.flipud(small).astype('<f2')    # 行序翻成南→北，对应 DataTexture 的 v=0
+    p = os.path.join(OUT_DIR, 'temp-%s-data.bin' % name)
+    q.tofile(p)
+    print('  %-22s %4d×%-4d  %6.0f KB' % (os.path.basename(p), DW, DH, os.path.getsize(p) / 1024))
+
+
 def save_set(name, rgba):
     """写三件套：8K 主图 / 4K lo / 1K tiny。"""
     im = Image.fromarray(rgba, 'RGBA')
@@ -184,11 +211,14 @@ def save_set(name, rgba):
     print('  %-22s %4d×%-4d  %6.0f KB' % (os.path.basename(p), W_TINY, H_TINY, os.path.getsize(p) / 1024))
 
 
+DATA_ONLY = '--data-only' in sys.argv
+
+
 def main():
     pal = build_palette()
     print('分档 %d 档，%.0f ~ %.0f℃，每档 %.0f℃' % (NB, T_MIN, T_MAX, T_STEP))
     print('构建海岸掩膜 …')
-    land = kp.build_landmask(W, H).astype(np.uint8)
+    land = None if DATA_ONLY else kp.build_landmask(W, H).astype(np.uint8)
 
     print('读 WorldClim 12 个月 …')
     jan, jul, annual = load_months()
@@ -200,9 +230,12 @@ def main():
         m = ~np.isnan(field)
         v = field[m]
         print('    源数据 陆地 min %.1f  max %.1f  均值 %.1f℃' % (v.min(), v.max(), v.mean()))
-        rgba = render(f, land, pal)
-        save_set(name, rgba)
-        del f, rgba
+        if not DATA_ONLY:
+            rgba = render(f, land, pal)
+            save_set(name, rgba)
+            del rgba
+        save_data(name, field)
+        del f
     print('完成。')
 
 
