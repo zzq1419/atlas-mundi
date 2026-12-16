@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="build" content="2026-12-05-U">
+<meta name="build" content="2026-12-16-A">
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/favicon.png">
 <!-- OBS 是图片/音频/贴图的唯一源站。提早点亮 DNS 和 TLS：
@@ -8402,11 +8402,9 @@ body.climate-layer-on #tools{z-index:44}
   var TEX_LOCAL_FIRST = {
     'climate.webp': 1, 'climate-lo.webp': 1,
     'climate-koppen.webp': 1, 'climate_idx.png': 1,
-    'climate-tiny.webp': 1, 'climate-koppen-tiny.webp': 1,
-    /* 气温三档（年均 / 1月 / 7月）：新图还没传 OBS，走同源直取，免得每张先吃一次 404 */
-    'temp-annual.webp': 1, 'temp-annual-lo.webp': 1, 'temp-annual-tiny.webp': 1,
-    'temp-jan.webp': 1, 'temp-jan-lo.webp': 1, 'temp-jan-tiny.webp': 1,
-    'temp-jul.webp': 1, 'temp-jul-lo.webp': 1, 'temp-jul-tiny.webp': 1
+    'climate-tiny.webp': 1, 'climate-koppen-tiny.webp': 1
+    /* 气温三档（年均 / 1月 / 7月）已随脚本传到 OBS，走默认的 OBS 优先；
+       国内直连 github.io 只有 8~16KB/s，16MB 的数值贴图等不起 */
   };
   function texBases(file) {
     return TEX_LOCAL_FIRST[file]
@@ -14853,17 +14851,22 @@ body.climate-layer-on #tools{z-index:44}
       } else {
         m.uniforms.uTempOn.value = 0;
       }
+      if (lgCur === 'temp') lgLegend('temp');    /* 把"加载中"提示换成正式说明 */
     }
     function tempDataLoad(v, cb) {
       if (tempData[v]) { if (cb) cb(tempData[v]); return; }
       if (tempDataPend[v]) { if (cb) tempDataPend[v].push(cb); return; }
       tempDataPend[v] = cb ? [cb] : [];
       var ver = TEX_VER['temp-' + v + '-data.bin'];
-      var url = 'assets/tex/temp-' + v + '-data.bin' + (ver ? ('?v=' + ver) : '');
-      fetch(url).then(function (r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.arrayBuffer();
-      }).then(function (buf) {
+      var q = ver ? ('?v=' + ver) : '';
+      var bases = [OBS_BASE + 'assets/tex/', 'assets/tex/'];   /* 国内走 OBS，挂了退同源 */
+      var bi = 0;
+      (function tryFetch() {
+        if (bi >= bases.length) { tempDataPend[v] = null; return; }
+        fetch(bases[bi++] + 'temp-' + v + '-data.bin' + q).then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.arrayBuffer();
+        }).then(function (buf) {
         if (typeof THREE === 'undefined') throw new Error('three 未就绪');
         if (buf.byteLength !== TEMP_DW * TEMP_DH * 2) throw new Error('长度不对：' + buf.byteLength);
         /* 半精度原值（℃）：three 认 RED+HALF_FLOAT→R16F，WebGL2 里可线性过滤。
@@ -14880,10 +14883,11 @@ body.climate-layer-on #tools{z-index:44}
         tempData[v] = T;
         var q = tempDataPend[v] || []; tempDataPend[v] = null;
         for (var i = 0; i < q.length; i++) q[i](T);
-      }).catch(function (e) {
-        try { console.warn('[temp] 数值贴图不可用，继续用颜色贴图：' + (e && e.message)); } catch (x) {}
-        tempDataPend[v] = null;
-      });
+        }).catch(function (e) {
+          try { console.warn('[temp] 数值贴图源失败：' + (e && e.message)); } catch (x) {}
+          tryFetch();
+        });
+      })();
     }
     function lgLoad(name, cb) {
       if (name === 'temp') {
@@ -15142,7 +15146,13 @@ body.climate-layer-on #tools{z-index:44}
             h += '<div class="lg-ticks">' + cfg.ticks.map(function (t) { return '<span>' + t + '</span>'; }).join('') + '</div>';
           }
         }
-        if (cfg.note) h += '<div class="lg-note">' + cfg.note + '</div>';
+        if (cfg.note) {
+          var noteTxt = cfg.note;
+          /* 气温层的数值贴图（16MB）没到之前，球面显示的是概览贴图 ——
+             不给提示的话，用户会以为"改了没生效、还是糊的" */
+          if (name === 'temp' && !tempData[tempVar]) noteTxt = '高精度数据加载中，当前为概览贴图…';
+          h += '<div class="lg-note">' + noteTxt + '</div>';
+        }
         /* 底部不再摆出处文字，见标题 title */
       }
       if (ocOn) h += ocLegendHTML();
