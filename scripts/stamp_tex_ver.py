@@ -34,6 +34,9 @@ def collect():
     # koppenTex 也要收：它是气候图层的第二张图（柯本 30 类），同样走 OBS 缓存，
     # 漏掉它的话只有这张图会退回用构建号，每次发版都重新下一遍。
     names = sorted(set(re.findall(r"(?:koppenTex|tex(?:Lo)?):\s*'([^']+)'", html)))
+    # 气温层三档（年均 / 1月 / 7月）及其 lo / tiny 不是全写在 tex 字段里（按时段拼文件名），
+    # 按文件名模式补收 —— 漏掉的话这几张没有内容哈希，会退回用构建号每次都重下。
+    names = sorted(set(names) | set(re.findall(r"temp-(?:annual|jan|jul)(?:-lo|-tiny)?\.webp", html)))
     # 本地没有的文件（planet 图、terrain 这些只在 OBS / 别处）不能直接丢掉：
     # 丢掉等于把线上那条哈希换成构建号，回访用户又要重下一遍。
     # 保留表里已有的旧值，只对本地存在的文件重算。

@@ -3086,6 +3086,10 @@ body.climate-layer-on #tools{z-index:44}
   display:flex;justify-content:space-between;
   color:rgba(190,214,240,.78);font-size:10.5px;letter-spacing:.02em;
 }
+/* 气温层的刻度按数值换算成百分比定位（-68~40℃，并不均分），不是 flex 均分 */
+#layer-legend .lg-ticks.tp-ticks{position:relative;display:block;height:13px}
+#layer-legend .lg-ticks.tp-ticks span{position:absolute;top:0;white-space:nowrap}
+#layer-legend .lg-note{margin-top:8px;color:rgba(164,192,220,.62);font-size:10.5px;line-height:1.45}
 #layer-legend .lg-src{
   margin-top:9px;padding-top:8px;border-top:1px solid rgba(150,185,230,.16);
   color:rgba(164,192,220,.62);font-size:10px;line-height:1.5;
@@ -3720,6 +3724,15 @@ body.climate-layer-on #tools{z-index:44}
             <path d="M2.9 18.9h18.2"/>
           </svg>
           <span class="tl">显示地形起伏</span>
+        </button>
+        <button class="tool-btn" id="btn-temp" type="button" aria-pressed="false">
+          <!-- 温度计：和定位区的实时气温一支同形，但这里是图层开关 -->
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10.4 13.9V5.3a2.1 2.1 0 1 1 4.2 0v8.6a4.1 4.1 0 1 1-4.2 0z"/>
+            <path d="M12.5 8.8v6.4"/>
+            <circle cx="12.5" cy="17.4" r="1.5" fill="currentColor" stroke="none"/>
+          </svg>
+          <span class="tl">显示气温</span>
         </button>
         <button class="tool-btn" id="btn-cloud" type="button" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -8389,7 +8402,11 @@ body.climate-layer-on #tools{z-index:44}
   var TEX_LOCAL_FIRST = {
     'climate.webp': 1, 'climate-lo.webp': 1,
     'climate-koppen.webp': 1, 'climate_idx.png': 1,
-    'climate-tiny.webp': 1, 'climate-koppen-tiny.webp': 1
+    'climate-tiny.webp': 1, 'climate-koppen-tiny.webp': 1,
+    /* 气温三档（年均 / 1月 / 7月）：新图还没传 OBS，走同源直取，免得每张先吃一次 404 */
+    'temp-annual.webp': 1, 'temp-annual-lo.webp': 1, 'temp-annual-tiny.webp': 1,
+    'temp-jan.webp': 1, 'temp-jan-lo.webp': 1, 'temp-jan-tiny.webp': 1,
+    'temp-jul.webp': 1, 'temp-jul-lo.webp': 1, 'temp-jul-tiny.webp': 1
   };
   function texBases(file) {
     return TEX_LOCAL_FIRST[file]
@@ -8409,18 +8426,26 @@ body.climate-layer-on #tools{z-index:44}
      内容哈希只在图片真的重新生成时才变，没变的图永远命中缓存。 */
   var TEX_VER = {
     /* TEX_VER:start */
-    'climate-koppen.webp': '52b0e232',
-    /* 两张 94/97KB 的缩略图：点下按钮先铺上去，8K 到了再悄悄换掉 */
     'climate-koppen-tiny.webp': '8edfe1f6',
-    'climate-tiny.webp': 'c17cc8e9',
+    'climate-koppen.webp': '52b0e232',
     'climate-lo.webp': '04ca2ba6',
+    'climate-tiny.webp': 'c17cc8e9',
     'climate.webp': 'bf19be1f',
     'climate_idx.png': '9985acdc',
+    'temp-annual-lo.webp': 'c07a9bca',
+    'temp-annual-tiny.webp': 'fb5ba08b',
+    'temp-annual.webp': 'b1dd6eaa',
+    'temp-jan-lo.webp': '5d74acfd',
+    'temp-jan-tiny.webp': 'b8456e9a',
+    'temp-jan.webp': '22303781',
+    'temp-jul-lo.webp': '943bac2c',
+    'temp-jul-tiny.webp': '27b43dfc',
+    'temp-jul.webp': '2ac8f6f8',
     'temp.webp': 'dc0c15ce',
-    'terrain-lo.webp': '1439af05',
-    'terrain.webp': '124b640d',
-    'terrain-shade.webp': 'eed416a2',
     'terrain-elev.webp': 'fe1f0aec',
+    'terrain-lo.webp': '1439af05',
+    'terrain-shade.webp': 'eed416a2',
+    'terrain.webp': '124b640d',
     /* TEX_VER:end */
   };
 
@@ -14643,6 +14668,25 @@ body.climate-layer-on #tools{z-index:44}
       lgLegend('climate');        // 重画一遍，把选中态标出来
     }
 
+    /* ---------- 气温层色带 ----------
+       27 档，-68℃ 起每 4℃ 一档到 40℃，与 scripts/build_temp_layer.py 的
+       ANCHORS 逐档一致（贴图里烘的就是这组颜色，改这里必须同步改脚本重出图）。
+       图例用硬边色带（每档等宽的 double-position 渐变），不是柔化渐变 ——
+       柔化的和人眼"读档位"对不上，学生会以为颜色是连续的。 */
+    var TEMP_PAL = ['#150a2d','#1a0d3a','#1f1048','#241456','#291964','#2e1e70','#31267a','#323189',
+                    '#30429e','#2e53af','#2d66bd','#2d79c9','#2e8cd3','#379fd8','#46b2d9','#5ac2d6',
+                    '#73d1d2','#8ddcc4','#a8e4ad','#c4e794','#e2e577','#f2d862','#f7c053','#f5a349',
+                    '#ee8042','#dc5e3e','#be3b3d'];
+    function tempBandCss() {
+      var n = TEMP_PAL.length, out = [];
+      for (var i = 0; i < n; i++) {
+        out.push(TEMP_PAL[i] + ' ' + (i * 100 / n).toFixed(2) + '% ' + ((i + 1) * 100 / n).toFixed(2) + '%');
+      }
+      return 'linear-gradient(90deg,' + out.join(',') + ')';
+    }
+    /* 刻度位置按数值换算：位置% = (T + 68) / 108 */
+    var TEMP_TICKS = [['-60', 7.4], ['-40', 25.9], ['-20', 44.4], ['0', 63.0], ['20', 81.5], ['40℃', 100]];
+
     var LG = {
       climate: {
         title: '气候',
@@ -14667,6 +14711,16 @@ body.climate-layer-on #tools{z-index:44}
         src: 'Natural Earth HYP 高程着色（1:5000 万）',
         band: ['#2c5c8a', '#8fc0dc', '#6f9c5a', '#a8b06a', '#c8a878', '#b8a890', '#eef4f9'],
         ticks: ['0', '500', '1500', '3000', '5000 m']
+      },
+      temp: {
+        title: '气温',
+        tex: 'temp-annual.webp',
+        texLo: 'temp-annual-lo.webp',
+        src: 'WorldClim 2.1 月均温（5′，≈9 km，1970—2000）· 每 4℃ 一档 · 0/10/20℃ 等温线加粗 · 仅陆地着色，海洋留底图',
+        note: '每 4℃ 一档 · 细线为 0/10/20℃ 等温线 · 仅陆地着色',
+        band: true,
+        bandCss: tempBandCss(),
+        ticksPos: TEMP_TICKS
       }
     };
     /* 贴图分辨率：桌面吃 8K（放大后不再是一格一格的马赛克），窄屏 / 低内存
@@ -14721,9 +14775,26 @@ body.climate-layer-on #tools{z-index:44}
       if (typeof THREE === 'undefined') { setTimeout(tinyKick, 100); return; }
       loadTexFile('climate-tiny.webp', function () {});
       loadTexFile('climate-koppen-tiny.webp', function () {});
+      loadTexFile('temp-annual-tiny.webp', function () {});
     })();
 
+    /* 气温层有三个时段（年均 / 1月 / 7月），各一套贴图。文件按当前时段挑；
+       缓存键要带上文件名 —— 只按图层名缓存的话，切完时段再开关图层会拿回旧的。 */
+    var tempVar = 'annual';
+    function tempFileOf(v) {
+      var lo = (!LG_HI || lgMaxTexSize() < 8192);
+      return 'temp-' + v + (lo ? '-lo' : '') + '.webp';
+    }
     function lgLoad(name, cb) {
+      if (name === 'temp') {
+        var tf = tempFileOf(tempVar);
+        if (lgTex.temp && lgTex.temp.__lgFile === tf) { cb(lgTex.temp); return; }
+        loadTexFile(tf, function (t) {
+          if (t) { t.__lgFile = tf; lgTex.temp = t; }
+          cb(t);
+        });
+        return;
+      }
       if (lgTex[name]) { cb(lgTex[name]); return; }
       var useLo = !LG_HI || lgMaxTexSize() < 8192;
       var file = (useLo && LG[name].texLo) ? LG[name].texLo : LG[name].tex;
@@ -14936,6 +15007,7 @@ body.climate-layer-on #tools{z-index:44}
         var srcTxt = (name === 'climate' && !climExam) ? cfg.koppenSrc : cfg.src;
         h += '<div class="lg-head"><span class="lg-title" title="' + srcTxt + '">' + cfg.title + '</span>' +
              (name === 'climate' ? climChips() : '') +
+             (name === 'temp' ? tempChips() : '') +
              '<button class="lg-close" type="button" aria-label="关闭图例">×</button></div>';
         /* climate 的图例要按当前口径现算：rows 是在 LG 初始化时求值的静态数组，
            切了教材/柯本之后不重算就还是上一套。 */
@@ -14959,9 +15031,18 @@ body.climate-layer-on #tools{z-index:44}
                }).join('') + '</span></div>';
         });
         if (cfg.band) {
-          h += '<div class="lg-band" style="background:linear-gradient(90deg,' + cfg.band.join(',') + ')"></div>';
-          h += '<div class="lg-ticks">' + cfg.ticks.map(function (t) { return '<span>' + t + '</span>'; }).join('') + '</div>';
+          var bg = cfg.bandCss || ('linear-gradient(90deg,' + cfg.band.join(',') + ')');
+          h += '<div class="lg-band" style="background:' + bg + '"></div>';
+          if (cfg.ticksPos) {
+            /* 刻度按温度换算成百分比定位（不是均分），最后一个贴右对齐 */
+            h += '<div class="lg-ticks tp-ticks">' + cfg.ticksPos.map(function (x) {
+              return '<span style="left:' + x[1] + '%' + (x[1] >= 99 ? ';transform:translateX(-100%)' : '') + '">' + x[0] + '</span>';
+            }).join('') + '</div>';
+          } else {
+            h += '<div class="lg-ticks">' + cfg.ticks.map(function (t) { return '<span>' + t + '</span>'; }).join('') + '</div>';
+          }
         }
+        if (cfg.note) h += '<div class="lg-note">' + cfg.note + '</div>';
         /* 底部不再摆出处文字，见标题 title */
       }
       if (ocOn) h += ocLegendHTML();
@@ -14994,6 +15075,40 @@ body.climate-layer-on #tools{z-index:44}
           climSetMode(ev.currentTarget.getAttribute('data-exam') === '1');
         });
       }
+      /* 气温层的时段胶囊各用 data-tv，不能和口径胶囊的 data-exam 混 */
+      var tbs = lgEl.querySelectorAll('.tp-mode button');
+      for (var ti = 0; ti < tbs.length; ti++) {
+        tbs[ti].addEventListener('click', function (ev) {
+          tempSetVar(ev.currentTarget.getAttribute('data-tv') || 'annual');
+        });
+      }
+    }
+
+    /* 气温层的三个时段胶囊，塞在图例标题右边。 */
+    function tempChips() {
+      var vs = [['annual', '年均'], ['jan', '1月'], ['jul', '7月']];
+      return '<span class="lg-mode tp-mode">' + vs.map(function (v) {
+        return '<button type="button" data-tv="' + v[0] + '" class="' + (tempVar === v[0] ? 'on' : '') + '">' + v[1] + '</button>';
+      }).join('') + '</span>';
+    }
+
+    /* 换时段 = 换一张贴图（年均 / 1月 / 7月），和气候层换口径同一个套路：
+       先用 1K 缩略图把球面颜色换掉，4K/8K 到了再换；不动 lgCur、不动 uLayerMix。 */
+    function tempSetVar(v) {
+      if (tempVar === v || !globe.earthMat || lgCur !== 'temp') return;
+      tempVar = v;
+      lgLegend('temp');
+      var tiny = lgFile['temp-' + v + '-tiny.webp'];
+      if (tiny) globe.earthMat.uniforms.uLayerMap.value = tiny;
+      loadTexFile('temp-' + v + '-tiny.webp', function () {});
+      loadTexFile(tempFileOf(v), function (t) {
+        if (!t || !globe.earthMat || tempVar !== v || lgCur !== 'temp') return;
+        t.__lgFile = tempFileOf(v);
+        lgTex.temp = t;
+        globe.earthMat.uniforms.uLayerMap.value = t;
+        whenIdle(function () { lgUpload('temp'); });
+        if (globe.syncBorderColor) globe.syncBorderColor();
+      });
     }
 
     /* 口径切换的两个小胶囊，塞在图例标题右边。 */
@@ -15079,6 +15194,12 @@ body.climate-layer-on #tools{z-index:44}
         btr.setAttribute('aria-pressed', lgCur === 'terrain' ? 'true' : 'false');
         __setTip(btr, lgCur === 'terrain' ? '关闭地形' : '显示地形');
       }
+      var btp = document.getElementById('btn-temp');
+      if (btp) {
+        btp.classList.toggle('on', lgCur === 'temp');
+        btp.setAttribute('aria-pressed', lgCur === 'temp' ? 'true' : 'false');
+        __setTip(btp, lgCur === 'temp' ? '关闭气温' : '显示气温');
+      }
       var bcu = document.getElementById('btn-current');
       if (bcu) {
         bcu.classList.toggle('on', ocOn);
@@ -15147,7 +15268,9 @@ body.climate-layer-on #tools{z-index:44}
       if (globe.syncLabelLayers) globe.syncLabelLayers();
       /* 有缩略图就先铺上：按钮按下和图例出现的同一帧，球面也跟着变色，
          不再等 1.2MB 的 8K 下载完才开始。 */
-      var tiny = (name === 'climate') ? lgFile['climate-tiny.webp'] : null;
+      var tiny = (name === 'climate') ? lgFile['climate-tiny.webp']
+               : (name === 'temp') ? lgFile['temp-' + tempVar + '-tiny.webp']
+               : null;
       if (tiny && globe.earthMat) {
         globe.earthMat.uniforms.uLayerMap.value = tiny;
         lgFade(1, 380);
@@ -16936,6 +17059,8 @@ body.climate-layer-on #tools{z-index:44}
       var bcu = document.getElementById('btn-current');
       if (bcl) bcl.addEventListener('click', function () { lgToggle('climate'); });
       if (btr) btr.addEventListener('click', function () { lgToggle('terrain'); });
+      var btpt = document.getElementById('btn-temp');
+      if (btpt) btpt.addEventListener('click', function () { lgToggle('temp'); });
       if (bcu) bcu.addEventListener('click', ocToggle);
       var bmn = document.getElementById('btn-monsoon');
       if (bmn) bmn.addEventListener('click', mnToggle);
