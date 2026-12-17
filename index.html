@@ -8539,7 +8539,7 @@ body.climate-layer-on #tools{z-index:44}
       /* 拿不到就用中性 1×1 占位，画面照旧，绝不阻塞出球 */
       globe.oceanFix = null;
       need--; maybe();
-    }, true);
+    });   /* 已传 OBS，不再强制同源 */
 
     /* 地形法线贴图：185KB，**不算进"出球"的等待**（need 不加），
        晚到一点没影响 —— 到了把 uBump 打开，地形就有了起伏。
