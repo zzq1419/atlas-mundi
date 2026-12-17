@@ -8804,6 +8804,7 @@ body.climate-layer-on #tools{z-index:44}
          uTileOn 是淡入系数。未就绪时 uTileOn=0，着色器完全不采样。 */
       uTileMap: { value: null },
       uTileRect: { value: new THREE.Vector4(0, 0, 1, 1) },
+      uTileV: { value: 1 },       // atlas 实际用了几行 / 画布总行数（6/8 或 8/8）
       uTileOn: { value: 0 },
       /* 气温层：数据贴图（R16 归一化温度）+ 27 档调色板 + 开关 */
       uTempMap: { value: null },
@@ -8944,6 +8945,7 @@ body.climate-layer-on #tools{z-index:44}
       'uniform sampler2D uLayerMap;',
       'uniform sampler2D uTileMap;',
       'uniform vec4 uTileRect;',
+      'uniform float uTileV;',
       'uniform float uTileOn;',
       'uniform sampler2D uTempMap;',
       'uniform sampler2D uTempLut;',
@@ -9025,8 +9027,8 @@ body.climate-layer-on #tools{z-index:44}
       '    float tmy = 0.5 - log(tan(tla) + 1.0 / cos(tla)) / 6.283185307179586;',
       '    vec2 tuv = vec2((tmx - uTileRect.x) / uTileRect.z, (tmy - uTileRect.y) / uTileRect.w);',
       '    if (tuv.x > 0.0 && tuv.x < 1.0 && tuv.y > 0.0 && tuv.y < 1.0) {',
-      '      vec2 te = smoothstep(vec2(0.0), vec2(0.045), tuv) * (vec2(1.0) - smoothstep(vec2(0.955), vec2(1.0), tuv));',
-      '      vec4 ts = texture2D(uTileMap, tuv);',
+      '      vec2 te = smoothstep(vec2(0.0), vec2(0.02), tuv) * (vec2(1.0) - smoothstep(vec2(0.98), vec2(1.0), tuv));',
+      '      vec4 ts = texture2D(uTileMap, vec2(tuv.x, tuv.y * uTileV));',
       '      float thit = te.x * te.y * uTileOn * step(0.5, ts.a);',
       '      baseDay = mix(baseDay, s2l(ts.rgb), thit);',
       '    }',
@@ -14098,12 +14100,16 @@ body.climate-layer-on #tools{z-index:44}
        片元着色器按 经纬度 → Web 墨卡托 采样。边缘与没画到的格子退回 8K
        底图 earth-day，所以加载期间不黑屏、也不会出现硬边矩形。 */
     (function () {
-      var COLS = 8, ROWS = 6, TS = 256;
-      var ATW = COLS * TS, ATH = ROWS * TS;
+      var COLS = 9, MAXROWS = 8, TS = 256;
+      var ATW = COLS * TS, ATH = MAXROWS * TS;
       var cvs = document.createElement('canvas');
       cvs.width = ATW; cvs.height = ATH;
       var ctx = cvs.getContext('2d');
       var tex = new THREE.CanvasTexture(cvs);
+      /* CanvasTexture 默认 flipY=true：上传时上下翻转，tuv.y=0（北）会采到画布底部
+         （未画的行）——顶边一条退回底图变糊，而且整幅影像南北颠倒。
+         行序本来就是从北往南画的，关掉 flipY。 */
+      tex.flipY = false;
       tex.minFilter = THREE.LinearFilter;
       tex.magFilter = THREE.LinearFilter;
       tex.generateMipmaps = false;
@@ -14113,7 +14119,7 @@ body.climate-layer-on #tools{z-index:44}
       var cache = new Map();        // 'z/x/y' -> { ok, loading, fail, img, cbs }
       var want = null;              // 正在加载的区域
       var cur = null;               // 已上屏的区域
-      var uOn = null, uRect = null;
+      var uOn = null, uRect = null, uV = null;
       var targetOn = 0;
       var dirty = false, lastUp = 0;
       var lastCheck = 0;
@@ -14132,13 +14138,18 @@ body.climate-layer-on #tools{z-index:44}
          ② 覆盖：8 块瓦片的宽度 ≥ 屏幕中心可见经度跨度 ×1.15。
          （之前只用 ① 向上取整，z 偏大一档时 8 块瓦片只盖住半个屏幕，
            四周就露出一圈糊的 8K 底图。） */
-      function pickZ(camZ) {
+      function pickZ(camZ, lat) {
         var h = (stage && stage.clientHeight) || 768;
         var w = (stage && stage.clientWidth) || 1366;
         var d = Math.max(0.018, camZ - 1);
         var pxDeg = (h / 2) / (Math.tan(21 * D2R) * d) * (Math.PI / 180);
-        var screenW = w / pxDeg;
-        var lo = pxDeg * 1.05;
+        /* 高纬：同样的球面视角对应的经度跨度更大（1°经度 = cosφ 个纬度距离），
+           横向像素/经度 = pxDeg·cosφ。漏掉 cosφ 时，巴黎、莫斯科这些地方
+           可见经度跨度比估算大 1.5 倍，9 列瓦片盖不满，左右边缘就得回退底图。 */
+        var cosLat = Math.max(0.12, Math.cos(lat * D2R));
+        var pxLon = pxDeg * cosLat;
+        var screenW = w / pxLon;
+        var lo = pxLon * 1.05;
         var hi = COLS * 360 / (1.15 * screenW);
         var z = Math.floor(Math.log2(Math.max(1, hi)));
         if (Math.pow(2, z) < lo) z = Math.ceil(Math.log2(lo));
@@ -14171,13 +14182,14 @@ body.climate-layer-on #tools{z-index:44}
         dirty = true;
         maybeApply();
       }
-      function createWant(z, x0, y0) {
+      function createWant(z, x0, y0, rows) {
         var n = Math.pow(2, z);
-        var W = { z: z, x0: x0, y0: y0, n: n, key: z + '|' + x0 + '|' + y0,
-                  total: COLS * ROWS, loaded: 0, applied: false, started: performance.now() };
+        var W = { z: z, x0: x0, y0: y0, n: n, rows: rows, cols: COLS,
+                  key: z + '|' + x0 + '|' + y0,
+                  total: COLS * rows, loaded: 0, applied: false, started: performance.now() };
         want = W;
         ctx.clearRect(0, 0, ATW, ATH);
-        for (var j = 0; j < ROWS; j++) {
+        for (var j = 0; j < rows; j++) {
           var ty = y0 + j;
           for (var i = 0; i < COLS; i++) {
             var tx = ((x0 + i) % n + n) % n;
@@ -14221,7 +14233,8 @@ body.climate-layer-on #tools{z-index:44}
         if (W.loaded >= W.total || (W.loaded >= W.total - 2 && now - W.started > 6000)) {
           W.applied = true;
           cur = W;
-          if (uRect) uRect.value.set(W.x0 / W.n, W.y0 / W.n, COLS / W.n, ROWS / W.n);
+          if (uRect) uRect.value.set(W.x0 / W.n, W.y0 / W.n, W.cols / W.n, W.rows / W.n);
+          if (uV) uV.value = W.rows / MAXROWS;
           tex.needsUpdate = true;
           dirty = false;
           targetOn = 1;
@@ -14235,6 +14248,7 @@ body.climate-layer-on #tools{z-index:44}
         m.uniforms.uTileMap.value = tex;
         uOn = m.uniforms.uTileOn;
         uRect = m.uniforms.uTileRect;
+        uV = m.uniforms.uTileV;
         return true;
       }
       function attrEl() {
@@ -14273,11 +14287,13 @@ body.climate-layer-on #tools{z-index:44}
           lastCamZ = camZ; lastLon = c.lon; lastLat = c.lat; moveT = now;
         }
         if (now - moveT < 220) return;
-        var z = pickZ(camZ);
+        var z = pickZ(camZ, c.lat);
         var n = Math.pow(2, z);
+        /* 高纬墨卡托纵向拉伸大：纬度 >50° 多用两行，免得上下露底图 */
+        var rows = (Math.abs(c.lat) > 50) ? 8 : 6;
         var x0 = Math.round(((c.lon + 180) / 360) * n - COLS / 2);
-        var y0 = Math.round(muY(c.lat) * n - ROWS / 2);
-        y0 = Math.max(0, Math.min(n - ROWS, y0));
+        var y0 = Math.round(muY(c.lat) * n - rows / 2);
+        y0 = Math.max(0, Math.min(n - rows, y0));
         /* 相近区域不重载：中心在 atlas 里够用就行（移动超过 1.5 个瓦片才换） */
         var ref = want || cur;
         if (ref && ref.z === z && Math.abs(ref.x0 - x0) <= 1 && Math.abs(ref.y0 - y0) <= 1) {
@@ -14285,11 +14301,12 @@ body.climate-layer-on #tools{z-index:44}
           return;
         }
         if (want && want.z === z && Math.abs(want.x0 - x0) <= 1 && Math.abs(want.y0 - y0) <= 1) return;
-        createWant(z, x0, y0);
+        createWant(z, x0, y0, rows);
       }
       globe.tileTick = tileTick;
       globe.__tileDbg = function () {
-        return { z: cur ? cur.z : 0, loaded: want ? want.loaded : 0, total: COLS * ROWS,
+        return { z: cur ? cur.z : 0, loaded: want ? want.loaded : 0,
+                 total: want ? want.total : COLS * 6,
                  on: uOn ? uOn.value : 0, x0: cur ? cur.x0 : 0, y0: cur ? cur.y0 : 0 };
       };
     })();
