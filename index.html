@@ -18378,15 +18378,10 @@ body.climate-layer-on #tools{z-index:44}
         bank = { items: g.concat(r), nCard: g.length, nReal: nReal, nExtra: r.length - nReal };
         /* 材料图一共 4 张、几十 KB：题库一进来就取进缓存。
            不然翻到那道题才发请求，图上永远是"先空一块、再咚地出现"。 */
-        var seenFig = {};
-        bank.items.forEach(function (it) {
-          var f = it.figure;
-          if (!f || seenFig[f]) return;
-          seenFig[f] = 1;
-          var im = new Image();
-          im.src = f;
-          if (im.decode) im.decode().catch(function () {});
-        });
+        /* 这里以前会把题库里所有材料图（现在 225 张、16.5MB）在启动时全部
+           new Image() 预载。图少的时候没问题，现在会把到 OBS 的连接（HTTP/1.1
+           同域 6 条）占满，地球初始化、经纬网、贴图全排在后面 —— 开页几十秒。
+           改成不预载：问到哪题由 showFig / prefetchFig 现取。 */
         return bank;
       }).catch(function (err) { bankP = null; throw err; });
       return bankP;
