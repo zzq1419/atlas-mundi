@@ -83,3 +83,7 @@ _real/*.png
 
 # 真题原卷 PDF（189MB，只是加工中间产物，不进仓库）
 _real/web/pdf/
+
+# 每日自动更新的实时数据（GitHub Actions 传到 OBS，不入库避免历史膨胀）
+assets/tex/temp-live-data.bin
+assets/tex/temp-live.json

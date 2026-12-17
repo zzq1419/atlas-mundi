@@ -1,11 +1,11 @@
 {
- "date": "2026-12-04",
+ "date": "2026-12-16",
  "layer": "VIIRS_NOAA20_CorrectedReflectance_TrueColor",
  "source": "NASA GIBS",
  "base": "earth-day.webp",
  "mode": "cloud-overlay",
  "width": 4096,
  "height": 2048,
- "bytes": 1837778,
- "fetched": "2026-12-05T17:49:53"
+ "bytes": 1864674,
+ "fetched": "2026-12-17T20:45:03"
 }

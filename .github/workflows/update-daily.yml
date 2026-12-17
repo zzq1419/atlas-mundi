@@ -1,0 +1,50 @@
+name: 云图与实时气温更新
+
+# 每日自动更新两件事：
+#   1) 今日云图：NASA GIBS VIIRS 每日真彩色合成 → 提取云 → 叠底图
+#   2) 实时气温：NOAA GFS 0.25° 2m 气温分析场（每 6 小时一轮）
+# 产出传到 OBS（页面优先读 OBS）。没有 Secrets 时只告警、不报错：
+# 本地手动跑 python scripts/upload_daily.py 也能更新。
+
+on:
+  schedule:
+    # UTC 01:20 / 07:20 / 13:20 / 19:20 = 北京时间 09:20 / 15:20 / 21:20 / 03:20
+    - cron: "20 1,7,13,19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 准备 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --quiet --upgrade pip
+          pip install --quiet numpy pillow scipy opencv-python-headless xarray cfgrib eccodes
+
+      - name: 抓取实时气温（GFS 0.25°）
+        run: python scripts/fetch_live_temp.py
+
+      - name: 抓取今日云图（VIIRS 真彩色）
+        run: python scripts/fetch_cloud.py
+
+      - name: 上传到 OBS
+        env:
+          HUAWEI_AK: ${{ secrets.HUAWEI_AK }}
+          HUAWEI_SK: ${{ secrets.HUAWEI_SK }}
+        run: |
+          if [ -z "$HUAWEI_AK" ] || [ -z "$HUAWEI_SK" ]; then
+            echo "::warning::未配置 HUAWEI_AK / HUAWEI_SK，跳过 OBS 上传（页面将仍是上一次的数据）。"
+            exit 0
+          fi
+          python scripts/upload_daily.py

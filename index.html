@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="build" content="2026-12-16-A">
+<meta name="build" content="2026-12-17-A">
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/favicon.png">
 <!-- OBS 是图片/音频/贴图的唯一源站。提早点亮 DNS 和 TLS：
@@ -2645,10 +2645,12 @@ body.quiz-on #labels-canvas{display:none!important}
   /* 两列网格：六组排成四行 —— 视图｜界线、光照｜图层两两并排（各两个按钮，95px
      的列宽正好装得下），环流（三个）、定位（四个）各占一整行。面板从 450px 高
      降到 320px 左右，展开时只占左下角一小块，挡不住球。 */
-  display:grid;grid-template-columns:1fr 1fr;gap:9px 10px;
-  /* 222 是按"一行最多四个 44px 按钮"算的：4×44 + 3×6 间隙 = 194，
-     装进 222-22=200 的内宽刚好。定位组四个、环流组三个都在这一行内。 */
-  width:222px;padding:11px 11px 10px;border-radius:15px;
+  /* 改成单列满宽：原来 222px 两列，图层四个 44px 图标横排在 95px 的列里，
+     挤得几乎认不出；现在每组占满一整行、按钮等宽分摊，图标 + 名称常显。
+     总高约 580px（7 组 × 约 73 + 间距 48 + 内边距），768 高的屏也放得下，
+     所以不用给抽屉加 overflow —— 加了会把 hover 提示框裁掉。 */
+  display:grid;grid-template-columns:1fr;gap:8px;
+  width:332px;padding:12px 13px 11px;border-radius:16px;
   background:rgba(8,13,22,.90);
   border:1px solid rgba(140,175,220,.22);
   box-shadow:0 20px 48px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.05);
@@ -2672,10 +2674,10 @@ body.quiz-on #labels-canvas{display:none!important}
 .tg-wide{grid-column:1/-1}
 .tg:last-child{grid-column:1/-1}
 .tg h3{
-  margin:0 0 6px;font-size:11px;font-weight:600;
+  margin:0 0 5px;font-size:11.5px;font-weight:600;
   letter-spacing:.08em;color:#F9F5EA;
 }
-.tg-r{display:flex;gap:6px}
+.tg-r{display:flex;gap:8px}
 
 /* 按钮：竖排图标 + 名字。名字常显 —— 抽屉里空间够，不用再靠 hover 才发现。 */
 .tool-btn{
@@ -2685,8 +2687,8 @@ body.quiz-on #labels-canvas{display:none!important}
      按元素选择器的权重压掉，所以点亮了图标还是蓝的 —— 改到变量这一层才对。 */
   --ico:rgba(200,220,246,.86);
   position:relative;
-  width:44px;height:44px;padding:0;
-  display:flex;align-items:center;justify-content:center;
+  flex:1 1 0;min-width:0;height:52px;padding:0;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
   background:rgba(255,255,255,.035);
   border:1px solid rgba(140,175,220,.14);
   border-radius:10px;
@@ -2697,9 +2699,17 @@ body.quiz-on #labels-canvas{display:none!important}
   -webkit-tap-highlight-color:transparent;
 }
 .tool-btn svg{
-  width:16px;height:16px;
+  width:18px;height:18px;flex:0 0 auto;
   fill:none;stroke:var(--ico);
   stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;
+  transition:none;
+}
+/* 按钮名常显：图标下面一行小字，不用 hover 猜。颜色跟着 --ico 一起亮/暗 */
+.tbn{
+  display:block;max-width:100%;
+  font-size:10.5px;line-height:1.15;letter-spacing:.02em;
+  color:var(--ico);opacity:.88;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;
   transition:none;
 }
 .tool-btn:hover{background:rgba(150,185,230,.12);border-color:rgba(150,185,230,.3);--ico:#eef6ff}
@@ -3320,9 +3330,9 @@ body.climate-layer-on #tools{z-index:44}
     left:calc(20px + env(safe-area-inset-left, 0px));
     bottom:calc(20px + env(safe-area-inset-bottom, 0px));
   }
-  /* 手机上手指粗，按钮比桌面大一点（44 是触控下限），面板仍走两列 */
-  #tools-body{width:214px;padding:10px 10px 9px;gap:8px 8px}
-  .tool-btn{width:44px;height:46px}
+  /* 手机上同桌面这套单列布局，宽度跟着视口收，别顶到屏幕右边 */
+  #tools-body{width:min(332px,calc(100vw - 40px));padding:12px 13px 11px;gap:8px}
+  .tool-btn{height:50px}
   #dock{bottom:calc(30px + env(safe-area-inset-bottom, 0px))}
 
   /* iOS 上输入框字号小于 16px，聚焦时浏览器会自动把整页放大，而且不缩回来。
@@ -3362,18 +3372,19 @@ body.climate-layer-on #tools{z-index:44}
   /* 横屏矮屏：抽屉固定只露前三行（视图/界线、光照/图层、定位），
      环流与课堂靠竖向滚动；只滚竖向，横向一律锁死。
      174 = padding 16 + 三行 147 + 行距 10，多 1px 都不露第四行。 */
-  #tools-body{width:200px;padding:8px;gap:5px 8px;
-              max-height:178px;overflow-y:auto;overflow-x:hidden;
+  #tools-body{width:300px;padding:8px 10px;gap:6px;
+              max-height:236px;overflow-y:auto;overflow-x:hidden;
               overscroll-behavior:contain;scrollbar-width:thin;
               -webkit-overflow-scrolling:touch}
   #tools-body::-webkit-scrollbar{width:6px}
   #tools-body::-webkit-scrollbar-thumb{background:rgba(140,175,220,.4);border-radius:3px}
   #tools-body::-webkit-scrollbar-thumb:hover{background:rgba(140,175,220,.55)}
   #tools-body::-webkit-scrollbar-track{background:transparent}
-  .tool-btn{width:34px;height:34px;border-radius:9px}
-  .tool-btn svg{width:14px;height:14px}
+  .tool-btn{height:44px;border-radius:9px}
+  .tool-btn svg{width:15px;height:15px}
+  .tbn{font-size:9.5px}
   .tool-btn .tl{display:none}
-  .tg h3{margin-bottom:4px;font-size:9px}
+  .tg h3{margin-bottom:4px;font-size:9.5px}
 }
 
 /* ============================================================
@@ -3652,6 +3663,7 @@ body.climate-layer-on #tools{z-index:44}
             <path d="M12 1.9v2.2M12 19.9v2.2M1.9 12h2.2M19.9 12h2.2"/>
           </svg>
           <span class="tl">常驻中国上空</span>
+          <span class="tbn">中国</span>
         </button>
         <button class="tool-btn" id="btn-spin" type="button" aria-pressed="true">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -3662,6 +3674,7 @@ body.climate-layer-on #tools{z-index:44}
             <path d="M4.8 21.1l.5-3.9 3.9.5"/>
           </svg>
           <span class="tl">暂停自转</span>
+          <span class="tbn">自转</span>
         </button>
       </div>
     </section>
@@ -3676,6 +3689,7 @@ body.climate-layer-on #tools{z-index:44}
             <path d="M8.8 4.3v13.2M15.1 6.7v13.2" stroke-dasharray="2.1 1.9"/>
           </svg>
           <span class="tl">显示全部国境线</span>
+          <span class="tbn">国界</span>
         </button>
         <button class="tool-btn" id="btn-grid" type="button" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -3684,6 +3698,7 @@ body.climate-layer-on #tools{z-index:44}
             <ellipse cx="12" cy="12" rx="3.6" ry="8.3"/>
           </svg>
           <span class="tl">显示经纬线</span>
+          <span class="tbn">经纬</span>
         </button>
       </div>
     </section>
@@ -3697,12 +3712,14 @@ body.climate-layer-on #tools{z-index:44}
             <path d="M12 3.7a8.3 8.3 0 0 1 0 16.6z" fill="currentColor" fill-opacity=".42" stroke="none"/>
           </svg>
           <span class="tl">按太阳位置分出昼夜</span>
+          <span class="tbn">昼夜</span>
         </button>
         <button class="tool-btn" id="btn-night" type="button" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M20.2 14.4A8.5 8.5 0 1 1 9.6 3.8a6.7 6.7 0 0 0 10.6 10.6z"/>
           </svg>
           <span class="tl">切换夜晚模式</span>
+          <span class="tbn">夜晚</span>
         </button>
       </div>
     </section>
@@ -3717,6 +3734,7 @@ body.climate-layer-on #tools{z-index:44}
             <path d="M8.3 19.8h8.2a2.5 2.5 0 0 0 .1-5 3.4 3.4 0 0 0-6.6-.5 2.8 2.8 0 0 0-1.7 5.5z"/>
           </svg>
           <span class="tl">显示气候带</span>
+          <span class="tbn">气候</span>
         </button>
         <button class="tool-btn" id="btn-terrain" type="button" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -3724,6 +3742,7 @@ body.climate-layer-on #tools{z-index:44}
             <path d="M2.9 18.9h18.2"/>
           </svg>
           <span class="tl">显示地形起伏</span>
+          <span class="tbn">地形</span>
         </button>
         <button class="tool-btn" id="btn-temp" type="button" aria-pressed="false">
           <!-- 温度计：和定位区的实时气温一支同形，但这里是图层开关 -->
@@ -3733,12 +3752,14 @@ body.climate-layer-on #tools{z-index:44}
             <circle cx="12.5" cy="17.4" r="1.5" fill="currentColor" stroke="none"/>
           </svg>
           <span class="tl">显示气温</span>
+          <span class="tbn">气温</span>
         </button>
         <button class="tool-btn" id="btn-cloud" type="button" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M7.1 18.3h9.8a3.1 3.1 0 0 0 .1-6.2 4.4 4.4 0 0 0-8.3-.8 3.5 3.5 0 0 0-1.6 7z"/>
           </svg>
           <span class="tl">显示今日云图</span>
+          <span class="tbn">云图</span>
         </button>
       </div>
     </section>
@@ -3752,6 +3773,7 @@ body.climate-layer-on #tools{z-index:44}
             <path d="M12 6.8V12l3.4 2.1"/>
           </svg>
           <span class="tl">时间定位：点任意位置看当地时间</span>
+          <span class="tbn">地方时</span>
         </button>
         <button class="tool-btn" id="btn-probe-clim" type="button" aria-pressed="false">
           <!-- 气温曲线 + 降水柱：课本里"气候"就是这张图，比任何抽象符号都直白 -->
@@ -3761,6 +3783,7 @@ body.climate-layer-on #tools{z-index:44}
             <path d="M5.6 11.2c1.6 0 2 2.2 3.5 2.2s1.9-2.6 3.4-2.6 1.8 1.7 3.2 1.7 1.7-1.3 2.9-1.3"/>
           </svg>
           <span class="tl">气候定位：点任意位置看气候类型</span>
+          <span class="tbn">气候</span>
         </button>
         <button class="tool-btn" id="btn-probe-elev" type="button" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -3769,6 +3792,7 @@ body.climate-layer-on #tools{z-index:44}
             <path d="M17.4 2.1v1.5M17.4 9.2v1.5M13.1 6.4h1.5M20.2 6.4h1.5"/>
           </svg>
           <span class="tl">高度定位：点任意位置看海拔</span>
+          <span class="tbn">海拔</span>
         </button>
         <button class="tool-btn" id="btn-probe-temp" type="button" aria-pressed="false">
           <!-- 就一支温度计：别再加热浪之类的装饰，16px 下只会糊成一团 -->
@@ -3778,6 +3802,7 @@ body.climate-layer-on #tools{z-index:44}
             <circle cx="14.1" cy="17.6" r="1.6" fill="currentColor" stroke="none"/>
           </svg>
           <span class="tl">气温定位：点任意位置看实时气温</span>
+          <span class="tbn">实时气温</span>
         </button>
       </div>
     </section>
@@ -3793,6 +3818,7 @@ body.climate-layer-on #tools{z-index:44}
             <path d="M18.6 4.2l3.1 2.1-3.1 2.1z" fill="currentColor" stroke="none"/>
           </svg>
           <span class="tl">显示洋流</span>
+          <span class="tbn">洋流</span>
         </button>
         <button class="tool-btn" id="btn-monsoon" type="button" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -3801,6 +3827,7 @@ body.climate-layer-on #tools{z-index:44}
             <path d="M17.4 5.5l3.6 2.8-3.9 1.9" />
           </svg>
           <span class="tl">显示季风带</span>
+          <span class="tbn">季风</span>
         </button>
         <button class="tool-btn" id="btn-windbelt" type="button" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -3809,6 +3836,7 @@ body.climate-layer-on #tools{z-index:44}
             <path d="M3.2 17.4h8.4"/>
           </svg>
           <span class="tl">显示气压带与风带</span>
+          <span class="tbn">风带</span>
         </button>
       </div>
     </section>
@@ -7716,7 +7744,8 @@ body.climate-layer-on #tools{z-index:44}
     btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
       '<rect x="3.2" y="4.8" width="17.6" height="11" rx="1.6"/>' +
       '<path d="M8.6 19.4h6.8M12 15.8v3.6"/></svg>' +
-      '<span class="tl">投影模式</span>';
+      '<span class="tl">投影模式</span>' +
+      '<span class="tbn">投影</span>';
     row.appendChild(btn);
     /* 看图猜国家与投影同属课堂教具，收进同一组（原来单独占一组「测验」） */
     var qbtn = el('button', 'tool-btn');
@@ -7727,7 +7756,8 @@ body.climate-layer-on #tools{z-index:44}
       '<circle cx="12" cy="12" r="8.3"/>' +
       '<path d="M9.6 9.5a2.5 2.5 0 1 1 3.2 2.4c-.8.3-1.1 1-1.1 1.9"/>' +
       '<circle cx="11.7" cy="16.7" r=".9" fill="currentColor" stroke="none"/></svg>' +
-      '<span class="tl">看图猜国家</span>';
+      '<span class="tl">看图猜国家</span>' +
+      '<span class="tbn">猜国家</span>';
     row.appendChild(qbtn);
     /* 答题模式：整屏独立一层（body.exam-mode），和投影、猜国家同属课堂教具。
        和它们不一样的是它会把地球渲染整个停掉 —— 一屏一道题，球在背后转是纯浪费。 */
@@ -7739,7 +7769,8 @@ body.climate-layer-on #tools{z-index:44}
       '<rect x="4.2" y="3.4" width="15.6" height="17.2" rx="2"/>' +
       '<path d="M8.2 8.2h7.6M8.2 11.6h7.6M8.2 15h3.4"/>' +
       '<path d="M12.8 16.6l1.3 1.3 2.6-3"/></svg>' +
-      '<span class="tl">答题模式</span>';
+      '<span class="tl">答题模式</span>' +
+      '<span class="tbn">答题</span>';
     row.appendChild(ebtn);
     /* 太阳系：公转讲不了就白瞎了那半个单元 */
     var sbtn = el('button', 'tool-btn');
@@ -7750,7 +7781,8 @@ body.climate-layer-on #tools{z-index:44}
       '<circle cx="12" cy="12" r="3.4"/>' +
       '<ellipse cx="12" cy="12" rx="9.6" ry="4.6" transform="rotate(-18 12 12)"/>' +
       '<circle cx="19.6" cy="9.2" r="1.5" fill="currentColor" stroke="none"/></svg>' +
-      '<span class="tl">太阳系</span>';
+      '<span class="tl">太阳系</span>' +
+      '<span class="tbn">太阳系</span>';
     row.appendChild(sbtn);
     sbtn.addEventListener('click', function () {
       if (window.__solarToggle) window.__solarToggle();
@@ -8789,6 +8821,7 @@ body.climate-layer-on #tools{z-index:44}
       uTempMap: { value: null },
       uTempLut: { value: null },
       uTempOn: { value: 0 },
+      uTempAll: { value: 0 },
       uLayerMix: { value: 0 },
       /* 地形起伏（地形图层专用）。
          uShadeMap 是构建时按 assets/tex/elev.png 烘出来的山体阴影图
@@ -8924,6 +8957,7 @@ body.climate-layer-on #tools{z-index:44}
       'uniform sampler2D uTempMap;',
       'uniform sampler2D uTempLut;',
       'uniform float uTempOn;',
+      'uniform float uTempAll;',
       'uniform float uLayerMix;',
       'uniform sampler2D uShadeMap;',
       'uniform sampler2D uElevMap;',
@@ -9115,6 +9149,7 @@ body.climate-layer-on #tools{z-index:44}
       '      float ta = clamp(1.15 - td, 0.0, 1.0) * 0.72;',
       '      tc = mix(tc, s2l(vec3(0.078, 0.125, 0.180)), ta);',
       '      layerCol = tc;',
+      '      layerA = mix(layerA, 1.0, uTempAll);',
       '    }',
       /* ---------- 单类隔离（气候实验室） ----------
          选中一类时只让这一类贴回球面，其余陆地直接透出卫星底图 ——
@@ -14515,7 +14550,21 @@ body.climate-layer-on #tools{z-index:44}
       }
 
       /* 日期只用于提示和缓存键；拿不到就只说"今日云图" */
-      var metaP = fetchAny('assets/tex/cloud-meta.json').then(function (m) {
+      /* meta 不能走 fetchAny：它会先打 jsDelivr，@main 分支缓存 12 小时，
+         云图每天更新，日期会一直慢半天。OBS 上这份的 Cache-Control 是
+         no-cache，再带时间戳查询，直接拿最新；挂了再退同源（同样带时间戳）。 */
+      var metaP = (function () {
+        var bases = (OBS_BASE ? [OBS_BASE + 'assets/tex/'] : []).concat(['assets/tex/']);
+        var i = 0;
+        return new Promise(function (resolve, reject) {
+          (function next() {
+            if (i >= bases.length) { reject(new Error('meta 不可用')); return; }
+            fetch(bases[i++] + 'cloud-meta.json?t=' + Date.now(), { cache: 'no-store' })
+              .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+              .then(resolve).catch(next);
+          })();
+        });
+      })().then(function (m) {
         if (m && m.date) {
           dateTxt = m.date.slice(5).replace('-', '/');
           if (!on) tip(baseTip());
@@ -14808,6 +14857,8 @@ body.climate-layer-on #tools{z-index:44}
     var tempVar = 'annual';
     function tempFileOf(v) {
       var lo = (!LG_HI || lgMaxTexSize() < 8192);
+      /* 实时只有数值贴图（GFS 0.25°），没有颜色 webp；借年均那张只作海岸线 alpha */
+      if (v === 'live') v = 'annual';
       return 'temp-' + v + (lo ? '-lo' : '') + '.webp';
     }
 
@@ -14845,6 +14896,8 @@ body.climate-layer-on #tools{z-index:44}
       var m = globe.earthMat;
       if (!m) return;
       var t = tempData[tempVar];
+      /* 实时（GFS）是全球场，海洋也有值，所以把海岸 alpha 放开；气候态三档仍只着色陆地 */
+      m.uniforms.uTempAll.value = (tempVar === 'live') ? 1 : 0;
       if (lgCur === 'temp' && t) {
         m.uniforms.uTempMap.value = t;
         m.uniforms.uTempOn.value = 1;
@@ -14853,26 +14906,60 @@ body.climate-layer-on #tools{z-index:44}
       }
       if (lgCur === 'temp') lgLegend('temp');    /* 把"加载中"提示换成正式说明 */
     }
+    /* ---------- 实时气温（GFS 0.25°，每 6 小时一轮）----------
+       数据不由页面抓，GitHub Actions 定时跑 scripts/fetch_live_temp.py，
+       把 temp-live-data.bin（2048×1024 R16F）与 temp-live.json 传到 OBS；
+       这里每次打开实时都要拿最新的：meta 带 no-store + 时间戳查询，
+       bin 用时间做查询键，绕开浏览器 / OBS 的缓存。 */
+    var TEMP_LIVE_W = 2048, TEMP_LIVE_H = 1024;
+    var tempLiveMeta = null, tempLiveMetaP = null;
+    function tempLiveMetaLoad(cb) {
+      if (tempLiveMeta) { cb(tempLiveMeta); return; }
+      if (!tempLiveMetaP) {
+        var bases = (OBS_BASE ? [OBS_BASE + 'assets/tex/'] : []).concat(['assets/tex/']);
+        var i = 0;
+        tempLiveMetaP = new Promise(function (resolve, reject) {
+          (function next() {
+            if (i >= bases.length) { reject(new Error('meta 不可用')); return; }
+            fetch(bases[i++] + 'temp-live.json?t=' + Date.now(), { cache: 'no-store' })
+              .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+              .then(resolve).catch(next);
+          })();
+        }).then(function (m) { tempLiveMeta = m; return m; })
+          .catch(function (e) { tempLiveMetaP = null; throw e; });
+      }
+      tempLiveMetaP.then(function (m) { cb(m); }).catch(function () { cb(null); });
+    }
     function tempDataLoad(v, cb) {
       if (tempData[v]) { if (cb) cb(tempData[v]); return; }
       if (tempDataPend[v]) { if (cb) tempDataPend[v].push(cb); return; }
       tempDataPend[v] = cb ? [cb] : [];
+      if (v === 'live') {
+        tempLiveMetaLoad(function (m) {
+          if (!m) { tempDataPend[v] = null; try { console.warn('[temp] 实时气温元数据不可用'); } catch (x) {} return; }
+          tempDataFetch(v, m.w || TEMP_LIVE_W, m.h || TEMP_LIVE_H,
+                        'temp-live-data.bin', '?t=' + encodeURIComponent(m.time || Date.now()));
+        });
+        return;
+      }
       var ver = TEX_VER['temp-' + v + '-data.bin'];
-      var q = ver ? ('?v=' + ver) : '';
+      tempDataFetch(v, TEMP_DW, TEMP_DH, 'temp-' + v + '-data.bin', ver ? ('?v=' + ver) : '');
+    }
+    function tempDataFetch(v, W, H, file, q) {
       var bases = [OBS_BASE + 'assets/tex/', 'assets/tex/'];   /* 国内走 OBS，挂了退同源 */
       var bi = 0;
       (function tryFetch() {
         if (bi >= bases.length) { tempDataPend[v] = null; return; }
-        fetch(bases[bi++] + 'temp-' + v + '-data.bin' + q).then(function (r) {
+        fetch(bases[bi++] + file + q).then(function (r) {
           if (!r.ok) throw new Error('HTTP ' + r.status);
           return r.arrayBuffer();
         }).then(function (buf) {
         if (typeof THREE === 'undefined') throw new Error('three 未就绪');
-        if (buf.byteLength !== TEMP_DW * TEMP_DH * 2) throw new Error('长度不对：' + buf.byteLength);
+        if (buf.byteLength !== W * H * 2) throw new Error('长度不对：' + buf.byteLength);
         /* 半精度原值（℃）：three 认 RED+HALF_FLOAT→R16F，WebGL2 里可线性过滤。
            （别用 RedFormat+UnsignedShort/内部格式 'R16'：three 的格式表里没有它，
             会退化成非法组合，采样恒 0，整块地图变深紫。） */
-        var T = new THREE.DataTexture(new Uint16Array(buf), TEMP_DW, TEMP_DH,
+        var T = new THREE.DataTexture(new Uint16Array(buf), W, H,
                                       THREE.RedFormat, THREE.HalfFloatType);
         T.minFilter = THREE.LinearFilter;
         T.magFilter = THREE.LinearFilter;
@@ -14881,8 +14968,8 @@ body.climate-layer-on #tools{z-index:44}
         T.generateMipmaps = false;
         T.needsUpdate = true;
         tempData[v] = T;
-        var q = tempDataPend[v] || []; tempDataPend[v] = null;
-        for (var i = 0; i < q.length; i++) q[i](T);
+        var qq = tempDataPend[v] || []; tempDataPend[v] = null;
+        for (var i = 0; i < qq.length; i++) qq[i](T);
         }).catch(function (e) {
           try { console.warn('[temp] 数值贴图源失败：' + (e && e.message)); } catch (x) {}
           tryFetch();
@@ -15150,7 +15237,14 @@ body.climate-layer-on #tools{z-index:44}
           var noteTxt = cfg.note;
           /* 气温层的数值贴图（16MB）没到之前，球面显示的是概览贴图 ——
              不给提示的话，用户会以为"改了没生效、还是糊的" */
-          if (name === 'temp' && !tempData[tempVar]) noteTxt = '高精度数据加载中，当前为概览贴图…';
+          if (name === 'temp') {
+            if (tempVar === 'live') {
+              if (!tempData.live) noteTxt = '实时气温加载中（GFS 0.25°）…';
+              else noteTxt = '实时 · ' + (tempLiveMeta ? tempLiveMeta.source : 'GFS 0.25°') +
+                             (tempLiveMeta && tempLiveMeta.time ? ' ' + fmtLiveTime(tempLiveMeta.time) : '') +
+                             ' · 每 4℃ 一档 · 细线为 0/10/20℃ 等温线';
+            } else if (!tempData[tempVar]) noteTxt = '高精度数据加载中，当前为概览贴图…';
+          }
           h += '<div class="lg-note">' + noteTxt + '</div>';
         }
         /* 底部不再摆出处文字，见标题 title */
@@ -15194,9 +15288,16 @@ body.climate-layer-on #tools{z-index:44}
       }
     }
 
-    /* 气温层的三个时段胶囊，塞在图例标题右边。 */
+    /* 把 '2026-12-17T06:00:00Z' 写成 '12月17日 06:00 UTC'（UTC 不换算，避免时区歧义） */
+    function fmtLiveTime(s) {
+      var m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(s || '');
+      if (!m) return '';
+      return parseInt(m[2], 10) + '月' + parseInt(m[3], 10) + '日 ' + m[4] + ':' + m[5] + ' UTC';
+    }
+
+    /* 气温层的时段胶囊（年均 / 1月 / 7月 / 实时），塞在图例标题右边。 */
     function tempChips() {
-      var vs = [['annual', '年均'], ['jan', '1月'], ['jul', '7月']];
+      var vs = [['annual', '年均'], ['jan', '1月'], ['jul', '7月'], ['live', '实时']];
       return '<span class="lg-mode tp-mode">' + vs.map(function (v) {
         return '<button type="button" data-tv="' + v[0] + '" class="' + (tempVar === v[0] ? 'on' : '') + '">' + v[1] + '</button>';
       }).join('') + '</span>';
@@ -15208,7 +15309,14 @@ body.climate-layer-on #tools{z-index:44}
       if (tempVar === v || !globe.earthMat || lgCur !== 'temp') return;
       tempVar = v;
       globe.earthMat.uniforms.uTempOn.value = 0;   /* 新时段的数值没到时先看颜色贴图 */
+      globe.earthMat.uniforms.uTempAll.value = (v === 'live') ? 1 : 0;
       lgLegend('temp');
+      if (v === 'live') {
+        /* 实时：只有数值贴图（GFS 0.25°），海岸 alpha 继续沿用当前那张 webp */
+        mTmpLutInitSafe();
+        tempDataLoad('live', function () { tempDataApply(); });
+        return;
+      }
       var tiny = lgFile['temp-' + v + '-tiny.webp'];
       if (tiny) globe.earthMat.uniforms.uLayerMap.value = tiny;
       loadTexFile('temp-' + v + '-tiny.webp', function () {});
@@ -15351,6 +15459,7 @@ body.climate-layer-on #tools{z-index:44}
       if (globe.earthMat) {
         globe.earthMat.uniforms.uEdgeOn.value = 0;
         globe.earthMat.uniforms.uTempOn.value = 0;
+        globe.earthMat.uniforms.uTempAll.value = 0;
       }
       lgFade(0, 260);
       if (lgEl) { lgEl.classList.remove('on'); lgEl.setAttribute('aria-hidden', 'true'); }
@@ -15378,7 +15487,10 @@ body.climate-layer-on #tools{z-index:44}
       globe.layerName = name;
       /* 从气温层直接切到别的图层（不经过 lgClose）时，必须把现算开关关掉，
          否则气候/地形会套着气温的档色和等温线画出来 */
-      if (name !== 'temp') globe.earthMat.uniforms.uTempOn.value = 0;
+      if (name !== 'temp') {
+        globe.earthMat.uniforms.uTempOn.value = 0;
+        globe.earthMat.uniforms.uTempAll.value = 0;
+      }
       climSolo = '';
       climSoloApply();
       lgLegend(name);
@@ -15388,7 +15500,7 @@ body.climate-layer-on #tools{z-index:44}
       /* 有缩略图就先铺上：按钮按下和图例出现的同一帧，球面也跟着变色，
          不再等 1.2MB 的 8K 下载完才开始。 */
       var tiny = (name === 'climate') ? lgFile['climate-tiny.webp']
-               : (name === 'temp') ? lgFile['temp-' + tempVar + '-tiny.webp']
+               : (name === 'temp') ? lgFile['temp-' + (tempVar === 'live' ? 'annual' : tempVar) + '-tiny.webp']
                : null;
       if (tiny && globe.earthMat) {
         globe.earthMat.uniforms.uLayerMap.value = tiny;
