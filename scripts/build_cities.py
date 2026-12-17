@@ -41,6 +41,7 @@ except Exception:
     t2s = lambda s: s
 
 POP_MIN = 60000
+NAME_FIX = {"Changping": "昌平"}
 
 
 def main() -> int:
@@ -60,6 +61,8 @@ def main() -> int:
         if not name:
             continue
         name = t2s(name)
+        # NE 个别 NAME_ZH 译错（北京昌平被译成广东的"常平镇"），按源名纠正
+        name = NAME_FIX.get((p.get("NAME") or "").strip(), name)
         # 坐标优先 geometry，没有就用 LATITUDE/LONGITUDE 字段
         lon = p.get("LONGITUDE")
         lat = p.get("LATITUDE")
