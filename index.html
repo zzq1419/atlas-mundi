@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="build" content="2026-12-17-A">
+<meta name="build" content="2026-12-17-B">
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/favicon.png">
 <!-- OBS 是图片/音频/贴图的唯一源站。提早点亮 DNS 和 TLS：
@@ -2725,26 +2725,6 @@ body.quiz-on #labels-canvas{display:none!important}
   box-shadow:inset 0 1px 0 rgba(214,240,255,.10);
 }
 .tool-btn.busy{opacity:.55;pointer-events:none}
-/* 名字做成 hover 浮出的提示框（和之前一样）：按钮里只放图标，
-   面板才不会被一行行小字塞满。 */
-/* 提示框：统一浮在按钮正上方，文字写完整（"常驻中国上空"而不是"中国"）。
-   会短暂盖住分组标题 —— 那比压住隔壁按钮好接受得多。 */
-.tl{
-  position:absolute;left:50%;bottom:calc(100% + 6px);
-  transform:translate(-50%,4px);
-  padding:5px 10px;border-radius:7px;
-  font-size:11.5px;line-height:1.25;letter-spacing:.01em;white-space:nowrap;
-  color:#eaf3ff;background:rgba(6,10,17,.96);
-  border:1px solid rgba(145,175,215,.3);
-  box-shadow:0 10px 26px rgba(0,0,0,.55);
-  opacity:0;pointer-events:none;z-index:6;
-  transition:opacity .13s ease,transform .17s cubic-bezier(.2,.8,.3,1);
-}
-/* 最左边那颗的提示框左对齐按钮左边：居中的话会从面板左边界溢出去 */
-.tg-r .tool-btn:first-child .tl{left:0;transform:translate(0,4px)}
-.tg-r .tool-btn:first-child:hover .tl,
-.tg-r .tool-btn:first-child:focus-visible .tl{transform:translate(0,0)}
-.tool-btn:hover .tl,.tool-btn:focus-visible .tl{opacity:1;transform:translate(-50%,0)}
 
 
 
@@ -3384,7 +3364,6 @@ body.climate-layer-on #tools{z-index:44}
   .tool-btn{height:38px;border-radius:9px;gap:1px}
   .tool-btn svg{width:14px;height:14px}
   .tbn{font-size:9px}
-  .tool-btn .tl{display:none}
   .tg h3{margin-bottom:3px;font-size:9px}
 }
 
@@ -3657,16 +3636,15 @@ body.climate-layer-on #tools{z-index:44}
     <section class="tg">
       <h3>视图</h3>
       <div class="tg-r">
-        <button class="tool-btn" id="btn-china" type="button" aria-pressed="false">
+        <button class="tool-btn" id="btn-china" type="button" aria-pressed="false" aria-label="常驻中国上空">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="8.3"/>
             <circle cx="12" cy="12" r="2.2"/>
             <path d="M12 1.9v2.2M12 19.9v2.2M1.9 12h2.2M19.9 12h2.2"/>
           </svg>
-          <span class="tl">常驻中国上空</span>
           <span class="tbn">中国</span>
         </button>
-        <button class="tool-btn" id="btn-spin" type="button" aria-pressed="true">
+        <button class="tool-btn" id="btn-spin" type="button" aria-pressed="true" aria-label="暂停自转">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="5.1"/>
             <path d="M4.7 9.1a8.4 8.4 0 0 1 14.1-2.6"/>
@@ -3674,7 +3652,6 @@ body.climate-layer-on #tools{z-index:44}
             <path d="M19.3 14.9a8.4 8.4 0 0 1-14.1 2.6"/>
             <path d="M4.8 21.1l.5-3.9 3.9.5"/>
           </svg>
-          <span class="tl">暂停自转</span>
           <span class="tbn">自转</span>
         </button>
       </div>
@@ -3683,22 +3660,20 @@ body.climate-layer-on #tools{z-index:44}
     <section class="tg">
       <h3>界线</h3>
       <div class="tg-r">
-        <button class="tool-btn" id="btn-borders" type="button" aria-pressed="false">
+        <button class="tool-btn" id="btn-borders" type="button" aria-pressed="false" aria-label="显示全部国境线">
           <!-- 一张摊开的地图 + 两道路虚线接缝：地图被分成几块 = 国界 -->
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3.4 6.5l5.4-2.2 6.3 2.4 5.5-2.2v13.2l-5.5 2.2-6.3-2.4-5.4 2.2z"/>
             <path d="M8.8 4.3v13.2M15.1 6.7v13.2" stroke-dasharray="2.1 1.9"/>
           </svg>
-          <span class="tl">显示全部国境线</span>
           <span class="tbn">国界</span>
         </button>
-        <button class="tool-btn" id="btn-grid" type="button" aria-pressed="false">
+        <button class="tool-btn" id="btn-grid" type="button" aria-pressed="false" aria-label="显示经纬线">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="8.3"/>
             <ellipse cx="12" cy="12" rx="8.3" ry="3.5"/>
             <ellipse cx="12" cy="12" rx="3.6" ry="8.3"/>
           </svg>
-          <span class="tl">显示经纬线</span>
           <span class="tbn">经纬</span>
         </button>
       </div>
@@ -3707,19 +3682,17 @@ body.climate-layer-on #tools{z-index:44}
     <section class="tg tg-wide">
       <h3>光照</h3>
       <div class="tg-r">
-        <button class="tool-btn" id="btn-term" type="button" aria-pressed="false">
+        <button class="tool-btn" id="btn-term" type="button" aria-pressed="false" aria-label="按太阳位置分出昼夜">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="8.3"/>
             <path d="M12 3.7a8.3 8.3 0 0 1 0 16.6z" fill="currentColor" fill-opacity=".42" stroke="none"/>
           </svg>
-          <span class="tl">按太阳位置分出昼夜</span>
           <span class="tbn">昼夜</span>
         </button>
-        <button class="tool-btn" id="btn-night" type="button" aria-pressed="false">
+        <button class="tool-btn" id="btn-night" type="button" aria-pressed="false" aria-label="切换夜晚模式">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M20.2 14.4A8.5 8.5 0 1 1 9.6 3.8a6.7 6.7 0 0 0 10.6 10.6z"/>
           </svg>
-          <span class="tl">切换夜晚模式</span>
           <span class="tbn">夜晚</span>
         </button>
       </div>
@@ -3728,38 +3701,34 @@ body.climate-layer-on #tools{z-index:44}
     <section class="tg tg-wide">
       <h3>图层</h3>
       <div class="tg-r">
-        <button class="tool-btn" id="btn-climate" type="button" aria-pressed="false">
+        <button class="tool-btn" id="btn-climate" type="button" aria-pressed="false" aria-label="显示气候带">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="8.6" cy="8.4" r="2.8"/>
             <path d="M8.6 3.3v1.1M8.6 12.4v1.1M3.5 8.4h1.1M13.7 8.4h-1.1M5 4.8l.8.8M11.4 11.2l.8.8M12.2 4.8l-.8.8M6.2 11.2l-.8.8"/>
             <path d="M8.3 19.8h8.2a2.5 2.5 0 0 0 .1-5 3.4 3.4 0 0 0-6.6-.5 2.8 2.8 0 0 0-1.7 5.5z"/>
           </svg>
-          <span class="tl">显示气候带</span>
           <span class="tbn">气候</span>
         </button>
-        <button class="tool-btn" id="btn-terrain" type="button" aria-pressed="false">
+        <button class="tool-btn" id="btn-terrain" type="button" aria-pressed="false" aria-label="显示地形起伏">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M2.9 18.9l5-7.7 3.2 4.8 3.4-5.7 6.6 8.6z"/>
             <path d="M2.9 18.9h18.2"/>
           </svg>
-          <span class="tl">显示地形起伏</span>
           <span class="tbn">地形</span>
         </button>
-        <button class="tool-btn" id="btn-temp" type="button" aria-pressed="false">
+        <button class="tool-btn" id="btn-temp" type="button" aria-pressed="false" aria-label="显示气温">
           <!-- 温度计：和定位区的实时气温一支同形，但这里是图层开关 -->
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M10.4 13.9V5.3a2.1 2.1 0 1 1 4.2 0v8.6a4.1 4.1 0 1 1-4.2 0z"/>
             <path d="M12.5 8.8v6.4"/>
             <circle cx="12.5" cy="17.4" r="1.5" fill="currentColor" stroke="none"/>
           </svg>
-          <span class="tl">显示气温</span>
           <span class="tbn">气温</span>
         </button>
-        <button class="tool-btn" id="btn-cloud" type="button" aria-pressed="false">
+        <button class="tool-btn" id="btn-cloud" type="button" aria-pressed="false" aria-label="显示今日云图">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M7.1 18.3h9.8a3.1 3.1 0 0 0 .1-6.2 4.4 4.4 0 0 0-8.3-.8 3.5 3.5 0 0 0-1.6 7z"/>
           </svg>
-          <span class="tl">显示今日云图</span>
           <span class="tbn">云图</span>
         </button>
       </div>
@@ -3768,41 +3737,37 @@ body.climate-layer-on #tools{z-index:44}
     <section class="tg tg-wide">
       <h3>定位</h3>
       <div class="tg-r">
-        <button class="tool-btn" id="btn-time" type="button" aria-pressed="false">
+        <button class="tool-btn" id="btn-time" type="button" aria-pressed="false" aria-label="时间定位：点任意位置看当地时间">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="8.3"/>
             <path d="M12 6.8V12l3.4 2.1"/>
           </svg>
-          <span class="tl">时间定位：点任意位置看当地时间</span>
           <span class="tbn">地方时</span>
         </button>
-        <button class="tool-btn" id="btn-probe-clim" type="button" aria-pressed="false">
+        <button class="tool-btn" id="btn-probe-clim" type="button" aria-pressed="false" aria-label="气候定位：点任意位置看气候类型">
           <!-- 气温曲线 + 降水柱：课本里"气候"就是这张图，比任何抽象符号都直白 -->
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4.2 19.4h15.6"/>
             <path d="M7 19.4v-4.2M10.6 19.4v-6.4M14.2 19.4v-3.2" stroke-width="1.9"/>
             <path d="M5.6 11.2c1.6 0 2 2.2 3.5 2.2s1.9-2.6 3.4-2.6 1.8 1.7 3.2 1.7 1.7-1.3 2.9-1.3"/>
           </svg>
-          <span class="tl">气候定位：点任意位置看气候类型</span>
           <span class="tbn">气候</span>
         </button>
-        <button class="tool-btn" id="btn-probe-elev" type="button" aria-pressed="false">
+        <button class="tool-btn" id="btn-probe-elev" type="button" aria-pressed="false" aria-label="高度定位：点任意位置看海拔">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M2.6 19.4l4.3-6.6 2.7 4 2.4-4.1 5.1 6.7z"/>
             <circle cx="17.4" cy="6.4" r="2.5"/>
             <path d="M17.4 2.1v1.5M17.4 9.2v1.5M13.1 6.4h1.5M20.2 6.4h1.5"/>
           </svg>
-          <span class="tl">高度定位：点任意位置看海拔</span>
           <span class="tbn">海拔</span>
         </button>
-        <button class="tool-btn" id="btn-probe-temp" type="button" aria-pressed="false">
+        <button class="tool-btn" id="btn-probe-temp" type="button" aria-pressed="false" aria-label="气温定位：点任意位置看实时气温">
           <!-- 就一支温度计：别再加热浪之类的装饰，16px 下只会糊成一团 -->
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M12 13.6V5.2a2.1 2.1 0 1 1 4.2 0v8.4a4.2 4.2 0 1 1-4.2 0z"/>
             <path d="M14.1 8.6v6.6"/>
             <circle cx="14.1" cy="17.6" r="1.6" fill="currentColor" stroke="none"/>
           </svg>
-          <span class="tl">气温定位：点任意位置看实时气温</span>
           <span class="tbn">实时气温</span>
         </button>
       </div>
@@ -3812,31 +3777,28 @@ body.climate-layer-on #tools{z-index:44}
 
       <h3>环流</h3>
       <div class="tg-r">
-        <button class="tool-btn" id="btn-current" type="button" aria-pressed="false">
+        <button class="tool-btn" id="btn-current" type="button" aria-pressed="false" aria-label="显示洋流">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3.2 9.6c2.6-2.5 4.3 2.5 6.9 0s4.3 2.5 6.9 0"/>
             <path d="M3.2 15.2c2.6-2.5 4.3 2.5 6.9 0s4.3 2.5 6.9 0"/>
             <path d="M18.6 4.2l3.1 2.1-3.1 2.1z" fill="currentColor" stroke="none"/>
           </svg>
-          <span class="tl">显示洋流</span>
           <span class="tbn">洋流</span>
         </button>
-        <button class="tool-btn" id="btn-monsoon" type="button" aria-pressed="false">
+        <button class="tool-btn" id="btn-monsoon" type="button" aria-pressed="false" aria-label="显示季风带">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 8.4c2.4-2.2 4 -.6 5.6-2.2M3 13c2.4-2.2 4-.6 5.6-2.2M3 17.6c2.4-2.2 4-.6 5.6-2.2"/>
             <path d="M11.2 12.6c3.2-3.2 6-4.4 9.4-4.2"/>
             <path d="M17.4 5.5l3.6 2.8-3.9 1.9" />
           </svg>
-          <span class="tl">显示季风带</span>
           <span class="tbn">季风</span>
         </button>
-        <button class="tool-btn" id="btn-windbelt" type="button" aria-pressed="false">
+        <button class="tool-btn" id="btn-windbelt" type="button" aria-pressed="false" aria-label="显示气压带与风带">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3.2 7.4h11.2a2.4 2.4 0 1 0-2.4-2.4"/>
             <path d="M3.2 12.4h15.4a2.3 2.3 0 1 1-2.3 2.3"/>
             <path d="M3.2 17.4h8.4"/>
           </svg>
-          <span class="tl">显示气压带与风带</span>
           <span class="tbn">风带</span>
         </button>
       </div>
@@ -4093,6 +4055,13 @@ body.climate-layer-on #tools{z-index:44}
     return OBS_BASE + rel.replace(/^\/+/, '') + q;
   }
 
+  /* 题库里的配图（assets/bank/fig/*）同样是相对路径；统一换成 OBS 地址，
+     本地开发仍走相对路径。 */
+  function bankSrc(p) {
+    if (!p || /^https?:\/\//i.test(p)) return p || '';
+    return LOCAL_DEV ? p : (OBS_BASE + String(p).replace(/^\/+/, ''));
+  }
+
   /* ---------- 数据镜像 ----------
      GitHub Pages 在国内对小文件还行（20~30KB 约 1 秒），但大文件慢到没法用：
      实测 geo/c0.json（592KB）28 秒、geo/flat.json（770KB）40 秒还没下完。
@@ -4103,7 +4072,11 @@ body.climate-layer-on #tools{z-index:44}
      站点仍然能开，只是慢。本地开发只用同源 —— 否则改完看的是线上旧版本，
      排查半天"怎么没生效"。 */
   var LOCAL_DEV = /^(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0|::1)$/.test(location.hostname);
+  /* 镜像顺序：OBS → jsDelivr → 同源。OBS 是国内节点，实测 1MB/s 以上；
+     GitHub Pages 现在只有 17~70KB/s（单个 600KB 的 json 要 10~20 秒）。
+     OBS 的 json 都按 no-cache 上传，配 BUILD_TAG 查询参数不会读到旧数据。 */
   var MIRRORS = LOCAL_DEV ? [''] : [
+    OBS_BASE,
     'https://cdn.jsdelivr.net/gh/zzq1419/atlas-mundi@main/',
     'https://fastly.jsdelivr.net/gh/zzq1419/atlas-mundi@main/',
     ''
@@ -4121,7 +4094,9 @@ body.climate-layer-on #tools{z-index:44}
      同源要几十秒。 */
   function fetchAny(rel, opt) {
     opt = opt || {};
-    var bases = /^(data\/|geo\/n\/)/.test(rel) ? [''] : MIRRORS;
+    var bases = /^(data\/|geo\/n\/)/.test(rel)
+      ? (LOCAL_DEV ? [''] : [OBS_BASE, ''])
+      : MIRRORS;
     var i = 0;
     return new Promise(function (resolve, reject) {
       (function next() {
@@ -7474,6 +7449,7 @@ body.climate-layer-on #tools{z-index:44}
       if (!btn) return;
       var sp = btn.querySelector ? btn.querySelector('.tl') : null;
       if (sp) sp.textContent = txt;
+      else if (btn.closest && btn.closest('#tools')) btn.setAttribute('aria-label', txt);
       else btn.setAttribute('data-tip', txt);
     };
   })();
@@ -7745,8 +7721,8 @@ body.climate-layer-on #tools{z-index:44}
     btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' +
       '<rect x="3.2" y="4.8" width="17.6" height="11" rx="1.6"/>' +
       '<path d="M8.6 19.4h6.8M12 15.8v3.6"/></svg>' +
-      '<span class="tl">投影模式</span>' +
       '<span class="tbn">投影</span>';
+    btn.setAttribute('aria-label', '投影模式');
     row.appendChild(btn);
     /* 看图猜国家与投影同属课堂教具，收进同一组（原来单独占一组「测验」） */
     var qbtn = el('button', 'tool-btn');
@@ -7757,8 +7733,8 @@ body.climate-layer-on #tools{z-index:44}
       '<circle cx="12" cy="12" r="8.3"/>' +
       '<path d="M9.6 9.5a2.5 2.5 0 1 1 3.2 2.4c-.8.3-1.1 1-1.1 1.9"/>' +
       '<circle cx="11.7" cy="16.7" r=".9" fill="currentColor" stroke="none"/></svg>' +
-      '<span class="tl">看图猜国家</span>' +
       '<span class="tbn">猜国家</span>';
+    qbtn.setAttribute('aria-label', '看图猜国家');
     row.appendChild(qbtn);
     /* 答题模式：整屏独立一层（body.exam-mode），和投影、猜国家同属课堂教具。
        和它们不一样的是它会把地球渲染整个停掉 —— 一屏一道题，球在背后转是纯浪费。 */
@@ -7770,8 +7746,8 @@ body.climate-layer-on #tools{z-index:44}
       '<rect x="4.2" y="3.4" width="15.6" height="17.2" rx="2"/>' +
       '<path d="M8.2 8.2h7.6M8.2 11.6h7.6M8.2 15h3.4"/>' +
       '<path d="M12.8 16.6l1.3 1.3 2.6-3"/></svg>' +
-      '<span class="tl">答题模式</span>' +
       '<span class="tbn">答题</span>';
+    ebtn.setAttribute('aria-label', '答题模式');
     row.appendChild(ebtn);
     /* 太阳系：公转讲不了就白瞎了那半个单元 */
     var sbtn = el('button', 'tool-btn');
@@ -7782,8 +7758,8 @@ body.climate-layer-on #tools{z-index:44}
       '<circle cx="12" cy="12" r="3.4"/>' +
       '<ellipse cx="12" cy="12" rx="9.6" ry="4.6" transform="rotate(-18 12 12)"/>' +
       '<circle cx="19.6" cy="9.2" r="1.5" fill="currentColor" stroke="none"/></svg>' +
-      '<span class="tl">太阳系</span>' +
       '<span class="tbn">太阳系</span>';
+    sbtn.setAttribute('aria-label', '太阳系');
     row.appendChild(sbtn);
     sbtn.addEventListener('click', function () {
       if (window.__solarToggle) window.__solarToggle();
@@ -7799,8 +7775,7 @@ body.climate-layer-on #tools{z-index:44}
     function setMode(on) {
       document.body.classList.toggle('class-mode', on);
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-      var sp = btn.querySelector('.tl');
-      if (sp) sp.textContent = on ? '退出投影' : '投影模式';
+      btn.setAttribute('aria-label', on ? '退出投影' : '投影模式');
       /* 不再"没开卡就随便开一条"：点击入口那一层已经挡住了空投影，
          程序里硬调进来时也只切模式，不替用户决定看哪张卡。 */
     }
@@ -8432,13 +8407,7 @@ body.climate-layer-on #tools{z-index:44}
      而着色器按柯本 30 类（R = 序号 + 1）去比对，线上点任何一类都会命中别的色块。
      GitHub 上的同名文件才是新生成的那份（R 通道存 1~30）。
      版本哈希对 OBS 无效：对象名不变，换 ?v= 只是骗浏览器缓存，取回的还是旧内容。 */
-  var TEX_LOCAL_FIRST = {
-    'climate.webp': 1, 'climate-lo.webp': 1,
-    'climate-koppen.webp': 1, 'climate_idx.png': 1,
-    'climate-tiny.webp': 1, 'climate-koppen-tiny.webp': 1
-    /* 气温三档（年均 / 1月 / 7月）已随脚本传到 OBS，走默认的 OBS 优先；
-       国内直连 github.io 只有 8~16KB/s，16MB 的数值贴图等不起 */
-  };
+  var TEX_LOCAL_FIRST = {};   /* 所有贴图都已同步到 OBS；这里留空，统一走 OBS 优先 */
   function texBases(file) {
     return TEX_LOCAL_FIRST[file]
       ? ['assets/tex/', OBS_BASE + 'assets/tex/']
@@ -18322,7 +18291,7 @@ body.climate-layer-on #tools{z-index:44}
             type: 'material',
             cat: q.cat || '真题',
             material: mat,
-            figure: q.figure || '', figureAlt: q.figureAlt || '',
+            figure: bankSrc(q.figure || ''), figureAlt: q.figureAlt || '',
             subs: [], score: 0, diff: 0,
             /* 归并前的原始小题 id 全留着：错题本/收藏存的是作答时的 id，
                题组 id 是 'mat-年份-卷-题号'，两边对不上就会「点了没反应」 */
@@ -18346,7 +18315,7 @@ body.climate-layer-on #tools{z-index:44}
           if (!(g.subs[si].opts && g.subs[si].opts.length)) { allOpts = false; break; }
         }
         g.type = allOpts ? 'matchoice' : 'material';
-        if (!g.figure && q.figure) { g.figure = q.figure; g.figureAlt = q.figureAlt || ''; }
+        if (!g.figure && q.figure) { g.figure = bankSrc(q.figure); g.figureAlt = q.figureAlt || ''; }
         g.score = Math.max(g.score, scoreOf(q));
         g.diff = Math.max(g.diff || 0, q.diff || 0);
       }
@@ -18379,12 +18348,19 @@ body.climate-layer-on #tools{z-index:44}
          再回落到源站，那样第一次进来白等两个往返。 */
       var v = BUILD_TAG ? '?v=' + encodeURIComponent(BUILD_TAG) : '';
       function getBank(p) {
-        /* 不能再用 force-cache：题库变了但 BUILD_TAG 没变时，浏览器会一直吃旧文件
-           （实测：real.json 已经从 128 条换到 232 条，页面里还是老题库）。
-           no-cache 每次向服务器验一次 ETag，没变就 304，几乎零开销；变了就拿到新版。 */
-        return fetch(p + v, { cache: 'no-cache' }).then(function (r) {
-          if (!r.ok) throw new Error('HTTP ' + r.status);
-          return r.json();
+        /* 不能再用 force-cache：题库变了但 BUILD_TAG 没变时，浏览器会一直吃旧文件。
+           no-cache 每次向服务器验一次 ETag，没变就 304，几乎零开销；变了就拿到新版。
+           先走 OBS（国内快一个数量级），失败再退同源。 */
+        var bases = LOCAL_DEV ? [''] : [OBS_BASE, ''];
+        var i = 0;
+        return new Promise(function (resolve, reject) {
+          (function next() {
+            if (i >= bases.length) { reject(new Error('题库不可用')); return; }
+            fetch(bases[i++] + p + v, { cache: 'no-cache' }).then(function (r) {
+              if (!r.ok) throw new Error('HTTP ' + r.status);
+              return r.json();
+            }).then(resolve).catch(next);
+          })();
         });
       }
       /* 知识卡题和真题分两个文件放：题库以后还会长，混在一个文件里每次都要重下。
@@ -19682,9 +19658,19 @@ body.climate-layer-on #tools{z-index:44}
     function loadFigIndex() {
       if (FIG) return Promise.resolve(FIG);
       if (FIG_P) return FIG_P;
-      FIG_P = fetch('assets/bank/fig/index.json' + (BUILD_TAG ? '?v=' + encodeURIComponent(BUILD_TAG) : ''),
-                    { cache: 'no-cache' })
-        .then(function (r) { return r.ok ? r.json() : { cards: [] }; })
+      var fq = BUILD_TAG ? '?v=' + encodeURIComponent(BUILD_TAG) : '';
+      var fb = LOCAL_DEV ? [''] : [OBS_BASE, ''];
+      FIG_P = (function () {
+        var i = 0;
+        return new Promise(function (resolve) {
+          (function next() {
+            if (i >= fb.length) { resolve({ cards: [] }); return; }
+            fetch(fb[i++] + 'assets/bank/fig/index.json' + fq, { cache: 'no-cache' })
+              .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+              .then(resolve).catch(next);
+          })();
+        });
+      })()
         .then(function (j) { FIG = {}; (j.cards || []).forEach(function (c) { FIG[c] = 1; }); return FIG; })
         .catch(function () { FIG = {}; return FIG; });
       return FIG_P;
@@ -19697,7 +19683,7 @@ body.climate-layer-on #tools{z-index:44}
          答题时就摆出来不像卷子，所以只在出解析时溜到右侧，帮你看懂为什么。
        两种都没有就整块留空，不占位。 */
     function figUrl(card) {
-      return 'assets/bank/fig/' + card + '.svg' +
+      return bankSrc('assets/bank/fig/' + card + '.svg') +
         (BUILD_TAG ? '?v=' + encodeURIComponent(BUILD_TAG) : '');
     }
     /* 答题前就把这张卡的正图取好（只进缓存、不上屏）。
