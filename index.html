@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="build" content="2026-12-18-D">
+<meta name="build" content="2026-12-18-E">
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/favicon.png">
 <!-- OBS 是图片/音频/贴图的唯一源站。提早点亮 DNS 和 TLS：
@@ -8453,7 +8453,7 @@ body.climate-layer-on #tools{z-index:44}
     'climate-tiny.webp': 'c17cc8e9',
     'climate.webp': 'bf19be1f',
     'climate_idx.png': '9985acdc',
-    'sat-world.webp': '81bbcd4f',
+    'sat-world.webp': '32f65ec1',
     'temp-annual-data.bin': 'a1bfbf4c',
     'temp-annual-lo.webp': '96df3c1d',
     'temp-annual-tiny.webp': 'f4bdf88d',
@@ -8810,8 +8810,8 @@ body.climate-layer-on #tools{z-index:44}
          地形贴图不透明，整颗球换成地图册式的高程着色。 */
       uLayerMap: { value: null },
       /* 卫星图层（Esri World Imagery）：
-         · uSatMap 是 2048×2048 的整幅世界底图（z3 卫星影像，与区域瓦片同源，
-           色调一致），uSatOn 是卫星底图的淡入系数（=0 时整个卫星分支都不采样，
+         · uSatMap 是 4096×4096 的整幅世界底图（z6 卫星影像拼图，与 z6 以上
+           区域瓦片同源同色调，不再混用发蓝的 z3 老底图），uSatOn 是卫星底图的淡入系数（=0 时整个卫星分支都不采样，
            回到 8K 底图）；
          · uTileMap / uTileMap2 是两层区域高倍瓦片（新旧交替：新区域盖在旧区域
            上面，旧区域一直留着当底，不再退回 8K），uTileRect* 是区域在归一化
@@ -9038,8 +9038,8 @@ body.climate-layer-on #tools{z-index:44}
       '                    1.0 + mix(0.20, 0.34, uTerrK) * uShade,',
       '                    smoothstep(-0.55, 0.85, sdot));',
       /* ---------- 卫星图层（底图 = Esri 世界瓦片，上面叠两层区域高倍瓦片）----------
-         uSatOn>0 时不再看 8K 底图：底图直接取 uSatMap（整幅 z3 世界卫星图，
-         与区域瓦片同源同色调），这样世界上任何一处没被区域瓦片盖住时，
+         uSatOn>0 时不再看 8K 底图：底图直接取 uSatMap（整幅 z6 世界卫星图，
+         与 z6+ 区域瓦片同一套影像），这样世界上任何一处没被区域瓦片盖住时，
          露出来的也是同一套影像，不会再出现"瓦片 ↔ 8K 地图"的色差接缝。
          区域瓦片两层（uTileMap2 新、uTileMap 旧）：新区域就绪前旧区域一直
          留着，完全盖住屏幕（detHit=1）时跳过底图采样。
@@ -14224,11 +14224,12 @@ body.climate-layer-on #tools{z-index:44}
        「卫星」是图层区里一个独立的开关（默认关，和以前一样先看 8K 地球；
        用户点了才切到卫星影像，底图资源也等到第一次开启时才加载）：
 
-       · 开：整颗球都铺 Esri World Imagery。
-           - 世界视角 / 中景 → 整幅世界底图 sat-world.webp（2048²，z3 卫星影像，
-             和区域瓦片同源同色调，OBS 上一张 webp 约 350KB，一个请求就位）；
-           - 相机距离 < SAT_DETAIL_Z → 再叠一层区域高倍瓦片（≤9×8 块 256px，
-             按屏幕真实可见范围选 zoom，片元着色器按经纬度 → 墨卡托采样）。
+       · 开：整颗球都铺 Esri World Imagery（只用 z6 及以上影像，避开 Esri z0~z5
+         那套发灰发蓝的旧低清底图，全世界从远处到最近都是同一套色调）：
+           - 世界视角 / 中景 → 整幅世界底图 sat-world.webp（4096²，z6 拼图缩成
+             一张墨卡托世界图，OBS 上约 1MB，一个请求就位）；
+           - 相机拉近到需要 z6 以上细节 → 叠区域瓦片（≤9×8 块 256px，按屏幕
+             真实可见范围选 zoom，片元着色器按经纬度 → 墨卡托采样）。
        · 关：回到原来的 8K 底图（earth-day-8k.webp）。
 
        拖拽 / 换区域时不露"世界底图大色块"的关键：
@@ -14238,10 +14239,12 @@ body.climate-layer-on #tools{z-index:44}
          · 拖拽中旧区域快盖不住时，不等停稳就先铺新位置的粗档（仍盖得住就
            继续用旧高清层）；
          · 停下后，正式档按"中心 → 屏幕内 → 余量"发请求，先到的格子先冲掉
-           粗档，每多来一批就重传一次画布；核心/屏幕内/全部三个节点照旧上屏；
+           粗档，每多来一批就重传一次画布；核心/屏幕内/全部三个节点照旧上屏
+           （没有粗档垫底时不提前上局部，整屏一起变清晰，避免半屏条带）；
+         · 底图/粗档/正式档全部来自 z6+ 同一套影像，色差极小，交界处只有
+           清晰度变化，不会出现"两套地图拼在一起"的补丁感；
          · 双层轮换（uTileMap2 新 / uTileMap 旧）：新区域的第一张瓦片回来之前
-           旧区域一直在；盖不住的地方露出的粗档和正式档同源同色调，没有直线
-           色差接缝；完全盖住屏幕时跳过世界底图采样。 */
+           旧区域一直在；完全盖住屏幕时跳过世界底图采样。 */
     (function () {
       var MAXC = 9, MAXR = 8, TS = 256;
       var SAT_DETAIL_Z = 2.35;    // 相机距离小于它才铺区域高倍瓦片
@@ -14448,7 +14451,7 @@ body.climate-layer-on #tools{z-index:44}
       function coarseRegion(R) {
         var zc = R.z - COARSE_K;
         var s = 1 << COARSE_K;
-        if (zc <= 3) return null;   // z3 就是世界底图本身，不用再铺
+        if (zc < 6) return null;    // 世界底图本身已经是 z6 拼图，更低档没有意义
         var n = Math.pow(2, zc);
         var x0 = Math.floor(R.x0 / s), x1 = Math.ceil((R.x0 + R.cols) / s);
         var y0 = Math.max(0, Math.floor(R.y0 / s)), y1 = Math.min(n, Math.ceil((R.y0 + R.rows) / s));
@@ -14524,6 +14527,13 @@ body.climate-layer-on #tools{z-index:44}
       var top = null, bot = null;   // top → uTileMap2（新）；bot → uTileMap（旧，淡出用）
       var want = null;              // 正在加载的区域
       var U = null;
+      /* 缩回中景 / 世界视角（不再需要区域瓦片）时把区域层摘掉：
+         否则上一块 z10 高清矩形会一直贴在 z6 世界底图上，像一块补丁 */
+      function clearRegion() {
+        if (!want && !top && !bot) return;
+        want = null; top = null; bot = null;
+        if (U) { U.on.value = 0; U.on2.value = 0; }
+      }
       function ensureUniforms() {
         var m = globe.earthMat;
         if (!m || !m.uniforms || !m.uniforms.uTileMap) return false;
@@ -14621,12 +14631,15 @@ body.climate-layer-on #tools{z-index:44}
           applyStage(W, false);
           return;
         }
-        if (!W.coreApplied && coreDone) {
+        /* 中心先上屏只适用于下面已经垫着同色系粗档的情况；没有粗档时等整屏
+           可见范围到齐一起上，避免中间一条清晰、四边还是低清底图的条带 */
+        if (!W.coreApplied && coreDone && W.coarseDrawn > 0) {
           W.coreApplied = true; W.upAt = now; W.upLoaded = W.loaded;
           applyStage(W, false);
           return;
         }
-        if (W.loaded - (W.upLoaded || 0) >= 6 && now - (W.upAt || 0) >= 240) {
+        if ((W.visApplied || W.coarseDrawn > 0) &&
+            W.loaded - (W.upLoaded || 0) >= 6 && now - (W.upAt || 0) >= 240) {
           W.upAt = now; W.upLoaded = W.loaded;
           applyStage(W, false);
         }
@@ -14767,7 +14780,7 @@ body.climate-layer-on #tools{z-index:44}
         if (now - pfSince < 140) return;
         if (now - pfLastAt < 250) return;
         var pr = predictRegion(tz);
-        if (!pr || pr.R.z < 4 || pr.R.key === pfKey) return;
+        if (!pr || pr.R.z < 6 || pr.R.key === pfKey) return;
         pfKey = pr.R.key;
         pfLastAt = now;
         var R = pr.R, vis = pr.vis, list = [];
@@ -14880,12 +14893,12 @@ body.climate-layer-on #tools{z-index:44}
         var vis = visMerc();
         if (!vis) return;
         /* 世界视角 / 中景：只铺世界底图，不建区域瓦片 */
-        if (camZ >= SAT_DETAIL_Z) return;
+        if (camZ >= SAT_DETAIL_Z) { clearRegion(); return; }
         var R = pickRegion(vis, camZ, c.lat);
         lastInfo = 'span ' + (vis.maxU - vis.minU).toFixed(3) + 'x' +
                    (vis.maxV - vis.minV).toFixed(3) + ' z' + R.z + ' ' + R.cols + 'x' + R.rows;
-        /* z3 就是世界底图本身的清晰度，没必要再铺区域瓦片 */
-        if (R.z < 4) return;
+        /* 世界底图本身就是 z6 拼图，z<6 的"区域瓦片"只会更糊、更旧，不铺 */
+        if (R.z < 6) { clearRegion(); return; }
         var stable = now - moveT >= 180;
         if (want && want.key === R.key) {
           if (want.coarseOnly) {
