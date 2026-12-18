@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="build" content="2026-12-17-B">
+<meta name="build" content="2026-12-18-B">
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/favicon.png">
 <!-- OBS 是图片/音频/贴图的唯一源站。提早点亮 DNS 和 TLS：
@@ -8804,7 +8804,8 @@ body.climate-layer-on #tools{z-index:44}
          uTileOn 是淡入系数。未就绪时 uTileOn=0，着色器完全不采样。 */
       uTileMap: { value: null },
       uTileRect: { value: new THREE.Vector4(0, 0, 1, 1) },
-      uTileV: { value: 1 },       // atlas 实际用了几行 / 画布总行数（6/8 或 8/8）
+      uTileU: { value: 1 },       // 广度：atlas 实际用了几列 / 画布总列数（≤9/9）
+      uTileV: { value: 1 },       // 行度：atlas 实际用了几行 / 画布总行数（≤8/8）
       uTileOn: { value: 0 },
       /* 气温层：数据贴图（R16 归一化温度）+ 27 档调色板 + 开关 */
       uTempMap: { value: null },
@@ -8945,6 +8946,7 @@ body.climate-layer-on #tools{z-index:44}
       'uniform sampler2D uLayerMap;',
       'uniform sampler2D uTileMap;',
       'uniform vec4 uTileRect;',
+      'uniform float uTileU;',
       'uniform float uTileV;',
       'uniform float uTileOn;',
       'uniform sampler2D uTempMap;',
@@ -8979,9 +8981,7 @@ body.climate-layer-on #tools{z-index:44}
       /* 乘性增益：修正图里存的是线性空间的 gain（(target/current)^2.2）。
          乘在 s2l 之后，等价于把 sRGB 低频色从 current 换成 target，
          高频纹理按原比例保留 —— 加性修正在极暗海面会被 gamma 放大成过亮。 */
-      '  vec3 oceanGain = texture2D(uOceanFix, vUv).rgb * 1.60 + 0.40;',
-      '  vec3 dA = s2l(texture2D(dayMap, vUv).rgb) * oceanGain;',
-      '  vec3 dB = s2l(texture2D(dayMapB, vUv).rgb) * oceanGain;',
+      '  vec3 oceanGain;',
       /* 一张像素覆盖几个 uv × 8192 = 每屏幕像素吃几个 8K 纹理像素。
          放大时（<1）才用 8K；缩小时 8K 会走 mip 缺失的最近邻采样而闪烁，
          所以缩小时退回带 mipmap 的 4K —— 两张图按这个比例软过渡，没有跳变。 */
@@ -9018,20 +9018,47 @@ body.climate-layer-on #tools{z-index:44}
          反推经纬度、再算墨卡托坐标，落到 atlas 里采样。
          边缘 4.5% 做渐隐；没画到的格子（canvas 透明，a=0）继续保持底图，
          所以加载过程中是逐块浮现，不会出现黑块。 */
-      '  vec3 baseDay = mix(dA, dB, k);',
+      /* ---------- 卫星影像瓦片（按需采样）----------
+         uTileMap 是 ≤9×8 块 256px 墨卡托瓦片的 atlas，uTileRect 是它在归一化
+         墨卡托坐标里的矩形，uTileU/uTileV 是已用列/行占画布的比例。
+         从等距柱状 vUv 反推经纬度、再算墨卡托坐标落到 atlas 里采样。
+         先采瓦片：深缩放时屏幕 100% 被瓦片盖住（tileThit=1），这时直接跳过
+         8K/4K 底图与海面修正三次采样 —— 集显上的像素填充成本主要就来自它们。
+         没命中或边缘 2% 羽化时才回去采底图。 */
+      '  vec3 baseDay;',
+      '  vec3 tileCol = vec3(0.0);',
+      '  float tileThit = 0.0;',
       '  if (uTileOn > 0.001) {',
       '    float tlon = vUv.x * 360.0 - 180.0;',
       '    float tlat = clamp(vUv.y * 180.0 - 90.0, -85.04, 85.04);',
       '    float tla = radians(tlat);',
       '    float tmx = (tlon + 180.0) / 360.0;',
       '    float tmy = 0.5 - log(tan(tla) + 1.0 / cos(tla)) / 6.283185307179586;',
+      /* 区域跨日界线时 x0 取模后会小于西界，经度 0° 附近要把 tmx 加一圈 */
+      '    if (tmx < uTileRect.x) tmx += 1.0;',
       '    vec2 tuv = vec2((tmx - uTileRect.x) / uTileRect.z, (tmy - uTileRect.y) / uTileRect.w);',
       '    if (tuv.x > 0.0 && tuv.x < 1.0 && tuv.y > 0.0 && tuv.y < 1.0) {',
       '      vec2 te = smoothstep(vec2(0.0), vec2(0.02), tuv) * (vec2(1.0) - smoothstep(vec2(0.98), vec2(1.0), tuv));',
-      '      vec4 ts = texture2D(uTileMap, vec2(tuv.x, tuv.y * uTileV));',
-      '      float thit = te.x * te.y * uTileOn * step(0.5, ts.a);',
-      '      baseDay = mix(baseDay, s2l(ts.rgb), thit);',
+      '      vec4 ts = texture2D(uTileMap, vec2(tuv.x * uTileU, tuv.y * uTileV));',
+      '      tileCol = s2l(ts.rgb);',
+      '      tileThit = te.x * te.y * uTileOn * step(0.5, ts.a);',
       '    }',
+      '  }',
+      '  if (tileThit > 0.999) {',
+      '    baseDay = tileCol;',
+      '  } else {',
+      '    oceanGain = texture2D(uOceanFix, vUv).rgb * 1.60 + 0.40;',
+      /* 放大时用 8K 原图（k→1），缩小时用带 mipmap 的 4K（k→0），只采真正用得到的那张 */
+      '    if (k >= 0.998) {',
+      '      baseDay = s2l(texture2D(dayMap, vUv).rgb) * oceanGain;',
+      '    } else if (k <= 0.002) {',
+      '      baseDay = s2l(texture2D(dayMapB, vUv).rgb) * oceanGain;',
+      '    } else {',
+      '      vec3 dA = s2l(texture2D(dayMap, vUv).rgb) * oceanGain;',
+      '      vec3 dB = s2l(texture2D(dayMapB, vUv).rgb) * oceanGain;',
+      '      baseDay = mix(dA, dB, k);',
+      '    }',
+      '    if (tileThit > 0.001) baseDay = mix(baseDay, tileCol, tileThit);',
       '  }',
       '  vec3 day = baseDay * limb * shade;',
       /* ---------- 海面反光 ----------
@@ -9356,14 +9383,14 @@ body.climate-layer-on #tools{z-index:44}
 
   function hideLabel(L) {
     if (L.on || L._o !== '0') { L.on = false; L._o = '0'; L.el.style.opacity = '0'; }
+    if (L._pe !== 'n') { L._pe = 'n'; L.el.style.pointerEvents = 'none'; }
     /* 飞行 / 拖拽期间**不撤销** will-change。
        撤销再重建一次，浏览器要把这段文字重新栅格化、重传一张纹理；
        760ms 的飞行里几十个标签反复进出，就是"镜头一顿一顿"的主要来源
        （实测：把标签层整个藏起来，同一段飞行掉帧从 6 次变 0 次）。
        停下来后的下一帧，这里会因为 flying/dragging 都为 false 而统一收掉，
        层数不会越积越多。 */
-    if (L._wc && !globe.flying && !globe.dragging) { L._wc = 0; L.el.style.willChange = 'auto'; }
-    if (L.el.style.pointerEvents !== 'none') L.el.style.pointerEvents = 'none';
+    if (L._wc && (LBL_CV || (!globe.flying && !globe.dragging))) { L._wc = 0; L.el.style.willChange = 'auto'; }
   }
 
   /* ---------- 地形标签 ----------
@@ -9390,8 +9417,11 @@ body.climate-layer-on #tools{z-index:44}
         el: node, lon: d.lon, lat: d.lat,
         z: 4.0 + ((d.mz || 6) - 1.7) * 0.62,
         kind: 'mct', city: true, cap: d.cap || 0,
-        v: new THREE.Vector3(), w: 0, h: 0, on: false
+        v: new THREE.Vector3(), w: 0, h: 0, on: false, _pe: ''
       };
+      /* 预计算球面基向量：每帧只做一次矩阵旋转，不再条条三角运算 */
+      llToVec3(d.lon, d.lat, 1.02, rec.v);
+      rec.bx = rec.v.x; rec.by = rec.v.y; rec.bz = rec.v.z;
       globe.cityLabels.push(rec);
       globe.labels.push(rec);
     });
@@ -9718,6 +9748,7 @@ body.climate-layer-on #tools{z-index:44}
   globe.refreshTActive = refreshTActive;
 
   function updateLabels() {
+    var _lt0 = performance.now();
     /* 图层 / 洋流 / 季风 / 风带模式下换一套数据源：国名会让位
        （两层字同时铺满屏幕必然糊成一团）。但开了"全部国境线"就得反过来 ——
        判国家要靠国名，地形名这时收起来。
@@ -9776,6 +9807,14 @@ body.climate-layer-on #tools{z-index:44}
     var cy = (-_lc.y * 0.5 + 0.5) * h;
 
     var cityZNow = cityZoomNow();
+    /* 镜头在动（拖拽 / 滚轮缩放 / 飞行）时先不写 DOM 标签样式：canvas 模式下 DOM 文字
+       透明、只当命中框，位置等停稳那一帧再补写；每帧改 inline style 会拖整棵标签树
+       进样式重算（实测拖拽从 39/188 帧 >33ms 降到 0/136）。 */
+    var _domMove = LBL_CV &&
+      (globe.dragging || globe.flying ||
+       Math.abs(globe.camera.position.z - (globe.camTarget || CAM_FAR)) > 0.004);
+    var cityM = globe.spin.matrixWorld.elements;   /* 矩阵每帧取一次，城市用它做旋转 */
+    var camX = camPos.x, camY = camPos.y, camZ = camPos.z;
     for (var i = 0; i < arr.length; i++) {
       var L = arr[i];
 
@@ -9799,6 +9838,18 @@ body.climate-layer-on #tools{z-index:44}
                    (_lp.length() * camLen);
           if (ai === 0 || dv > dot + 0.06) { dot = dv; L.v.copy(_lp); }
         }
+      } else if (L.kind === 'mct' && L.bx !== undefined) {
+        /* 城市名（3945 条）：基向量建模时算好，这里只做一次矩阵旋转 ——
+           原来每条每帧一次 llToVec3（两个 sin + 两个 cos）加一次 applyMatrix4，
+           深缩放拖拽时全量 3945 条光三角函数就吃掉好几毫秒。半径固定 1.02，
+           模长不用再开方。 */
+        var vx = cityM[0] * L.bx + cityM[4] * L.by + cityM[8] * L.bz;
+        var vy = cityM[1] * L.bx + cityM[5] * L.by + cityM[9] * L.bz;
+        var vz = cityM[2] * L.bx + cityM[6] * L.by + cityM[10] * L.bz;
+        L.v.set(vx, vy, vz);
+        dot = (vx * camX + vy * camY + vz * camZ) / (1.02 * camLen);
+        /* 背对镜头/靠球缘的绝大多数城市：判完 dot 直接跳过后面整段 */
+        if (dot < 0.28) { if (L.on) hideLabel(L); continue; }
       } else {
         llToVec3(L.lon, L.lat, 1.02, L.v);
         L.v.applyMatrix4(globe.spin.matrixWorld);
@@ -9934,10 +9985,16 @@ body.climate-layer-on #tools{z-index:44}
       var sc = (0.88 + 0.12 * dot).toFixed(3);
       var tr = 'translate(-50%,-50%) translate3d(' +
                x.toFixed(2) + 'px,' + y.toFixed(2) + 'px,0) scale(' + sc + ')';
-      if (L._t !== tr) { L._t = tr; L.el.style.transform = tr; }
-      if (!L._wc) { L._wc = 1; L.el.style.willChange = 'transform'; }
-      var op = alpha.toFixed(2);
-      if (L._o !== op) { L._o = op; L.el.style.opacity = op; }
+      /* canvas 模式下 DOM 文字是透明的（真正显示的是 #labels-canvas），DOM 只剩
+         命中框用途。拖拽中不写 transform —— 每帧改几个 inline style 会把整棵
+         4284 节点的标签树拖进样式重算（实测深缩放拖拽 39/188 帧 >33ms，
+         停写后 0/130 帧）。松手后第一帧自动补写回真实位置。 */
+      if (!_domMove) {
+        if (L._t !== tr) { L._t = tr; L.el.style.transform = tr; }
+        if (!L._wc && !LBL_CV) { L._wc = 1; L.el.style.willChange = 'transform'; }
+        var op = alpha.toFixed(2);
+        if (L._o !== op) { L._o = op; L.el.style.opacity = op; }
+      }
       /* 时间指示模式下所有标签都不接事件 —— 不只是国家，大洲/海洋/岛这些
          没 iso 的标签也在内。它们同样挂着 click（走 parent 分支），
          只关国家那几个的话，点"北美洲"照样会弹出一张卡片。
@@ -9954,17 +10011,19 @@ body.climate-layer-on #tools{z-index:44}
       var picking = globe.timeMode || globe.probeMode ||
                     (!!globe.layerName && !L.tap);
       if (picking) {
-        if (L.el.style.pointerEvents !== 'none') L.el.style.pointerEvents = 'none';
+        if (L._pe !== 'n') { L._pe = 'n'; L.el.style.pointerEvents = 'none'; }
       } else if (L.tap) {
         /* 地形名可以点：点开在球上画出这块山/盆地的边界 */
-        if (L.el.style.pointerEvents !== 'auto') L.el.style.pointerEvents = 'auto';
-      } else if (L.iso && L.el.style.pointerEvents === 'none') {
-        L.el.style.pointerEvents = 'auto';
+        if (L._pe !== 'a') { L._pe = 'a'; L.el.style.pointerEvents = 'auto'; }
+      } else if (L.iso && L._pe === 'n') {
+        L._pe = 'a'; L.el.style.pointerEvents = 'auto';
       }
       L.on = true;
       paint.push([x, y, alpha, L]);
     }
     paintLabels(paint, w, h);
+    globe.__lblMs = performance.now() - _lt0;
+    globe.__lblN = paint.length;
   }
 
   /* ---------- 地名 Canvas 绘制 ----------
@@ -9973,6 +10032,10 @@ body.climate-layer-on #tools{z-index:44}
      144Hz 下球缘那批（每帧只挪 0.5~2px）清晰度高频跳变，看起来就是在闪。
      canvas 每帧直接光栅化到屏幕，同一位置只画一次，没有累积插值。 */
   var _lblCanvas = null, _lblCtx = null;
+  /* canvas 文字模式：DOM 标签文字是透明的，只当命中框用。这时绝不加 will-change
+     （每加一个就多一层合成层；缩放过几轮会攒到 288 层，之后任意一次标签样式变更
+     都要几十毫秒 —— 实测自动自转时 60fps 掉到 12fps）。 */
+  var LBL_CV = false;
 
   /* 各类型地名的字形参数，照抄 CSS 里的 .mlabel / .mc / .mo / .mi / .ml / .ms / .mk。
      canvas 套不了 class，只能手动对齐；将来改 CSS 记得同步这张表。 */
@@ -10050,6 +10113,13 @@ body.climate-layer-on #tools{z-index:44}
         return;
       }
       document.body.classList.add('labels-canvas');
+      LBL_CV = true;
+      /* 之前按 DOM 文字模式加过 will-change 的，全部收掉 */
+      if (globe.labels) globe.labels.forEach(function (L) {
+        if (L._wc || (L.el.style.willChange && L.el.style.willChange !== 'auto')) {
+          L._wc = 0; L.el.style.willChange = 'auto';
+        }
+      });
     }
 
     /* 必须真的挂进 DOM —— 少了这一行，canvas 只是个游离对象：
@@ -10259,9 +10329,18 @@ body.climate-layer-on #tools{z-index:44}
        球缘和国界线的台阶感肉眼与 MSAA 无差。
        dpr ≥ 1.25 的屏本身像素已经密，1:1 渲染就够，不再额外加负担。 */
     var AA_SCALE = DPR < 1.25 ? 1.3 : 1;
+    /* 渲染像素预算：1.3 倍超采样在 1080p 上要画 2496×1404 ≈ 350 万像素，
+       集显光栅化这一步就吃掉 25ms（实测 1920×1080 深缩放：1.3 倍 40fps，
+       1.0 倍 57fps）。按画布像素数封顶：1366×768 仍保持 1.3 倍不变（1775×998），
+       1080p 回落到约 1.0 倍 —— 物理像素本来就密，帧率优先。 */
+    var PIX_BUDGET = 2100000;
+    function renderDpr(cw, ch) {
+      return Math.max(0.75, Math.min(DPR * AA_SCALE, 2,
+               Math.sqrt(PIX_BUDGET / Math.max(1, cw * ch))));
+    }
     var renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true,
       powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(DPR * AA_SCALE, 2));
+    renderer.setPixelRatio(renderDpr(w, h));
     renderer.setSize(w, h, false);
     stage.appendChild(renderer.domElement);
     requestAnimationFrame(function () {
@@ -14095,17 +14174,26 @@ body.climate-layer-on #tools{z-index:44}
 
 
     /* ---------- 卫星影像瓦片（默认底图，Esri World Imagery）----------
-       打开网站就是这套影像：按相机距离选 zoom（世界视角 z4 ~ 贴面 z10），
-       取视野中心周围 8×6 块 256px 瓦片，拼成一张 2048×1536 的 atlas，
-       片元着色器按 经纬度 → Web 墨卡托 采样。边缘与没画到的格子退回 8K
-       底图 earth-day，所以加载期间不黑屏、也不会出现硬边矩形。 */
+       打开网站就是这套影像：按屏幕**实际可见范围**（从相机反投影 + 射线与
+       球面求交）选 zoom 与区域，取视野周围最多 9×8 块 256px 瓦片拼成图集，
+       片元着色器按 经纬度 → Web 墨卡托 采样。
+       两条硬规则：
+       ① 覆盖：区域必须完整盖住屏幕。盖不住时宁可回到 8K 底图（整体淡出），
+          也不能让底图从瓦片旁边露出来 —— 两者颜色完全不一样，露边就是一条
+          直线接缝（用户看到的就是这个）。
+       ② 双缓冲：加载时往离屏画布画，全部到齐才一次性拷到上屏画布并上传 GPU。
+          以前是同一个 canvas、画到一半就 tex.needsUpdate，不仅每次加载要反复
+          上传 18.9MB 图集，屏幕还会按旧矩形采新区块的内容 → 花屏 + 卡顿。 */
     (function () {
-      var COLS = 9, MAXROWS = 8, TS = 256;
-      var ATW = COLS * TS, ATH = MAXROWS * TS;
-      var cvs = document.createElement('canvas');
-      cvs.width = ATW; cvs.height = ATH;
-      var ctx = cvs.getContext('2d');
-      var tex = new THREE.CanvasTexture(cvs);
+      var MAXC = 9, MAXR = 8, TS = 256;
+      var ATW = MAXC * TS, ATH = MAXR * TS;
+      var live = document.createElement('canvas');
+      live.width = ATW; live.height = ATH;
+      var lctx = live.getContext('2d');
+      var stageC = document.createElement('canvas');
+      stageC.width = ATW; stageC.height = ATH;
+      var sctx = stageC.getContext('2d');
+      var tex = new THREE.CanvasTexture(live);
       /* CanvasTexture 默认 flipY=true：上传时上下翻转，tuv.y=0（北）会采到画布底部
          （未画的行）——顶边一条退回底图变糊，而且整幅影像南北颠倒。
          行序本来就是从北往南画的，关掉 flipY。 */
@@ -14119,41 +14207,21 @@ body.climate-layer-on #tools{z-index:44}
       var cache = new Map();        // 'z/x/y' -> { ok, loading, fail, img, cbs }
       var want = null;              // 正在加载的区域
       var cur = null;               // 已上屏的区域
-      var uOn = null, uRect = null, uV = null;
+      var uOn = null, uRect = null, uU = null, uV = null;
       var targetOn = 0;
-      var dirty = false, lastUp = 0;
-      var lastCheck = 0;
-      /* 相机停下 220ms 再换区域：缩放/拖拽过程中 camTarget 每帧都在变，
-         每变一次就发一轮 48 张瓦片（半途的 zoom 瞬间作废）既浪费又慢 */
+      var lastCheck = 0, lastMargin = -9, lastInfo = '';
       var lastCamZ = -1, lastLon = 1e9, lastLat = 1e9, moveT = 0;
       var _v = new THREE.Vector3(), _m = new THREE.Matrix4();
+      var _ray = new THREE.Vector3(), _hit = new THREE.Vector3();
       var attr = null;
 
       function muY(lat) {
         var la = Math.max(-85.04, Math.min(85.04, lat)) * Math.PI / 180;
         return 0.5 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / (2 * Math.PI);
       }
-      /* 选 zoom：同时满足两条 ——
-         ① 清晰度：瓦片像素密度 ≥ 屏幕像素密度的约 1/1.05；
-         ② 覆盖：8 块瓦片的宽度 ≥ 屏幕中心可见经度跨度 ×1.15。
-         （之前只用 ① 向上取整，z 偏大一档时 8 块瓦片只盖住半个屏幕，
-           四周就露出一圈糊的 8K 底图。） */
-      function pickZ(camZ, lat) {
-        var h = (stage && stage.clientHeight) || 768;
-        var w = (stage && stage.clientWidth) || 1366;
-        var d = Math.max(0.018, camZ - 1);
-        var pxDeg = (h / 2) / (Math.tan(21 * D2R) * d) * (Math.PI / 180);
-        /* 高纬：同样的球面视角对应的经度跨度更大（1°经度 = cosφ 个纬度距离），
-           横向像素/经度 = pxDeg·cosφ。漏掉 cosφ 时，巴黎、莫斯科这些地方
-           可见经度跨度比估算大 1.5 倍，9 列瓦片盖不满，左右边缘就得回退底图。 */
-        var cosLat = Math.max(0.12, Math.cos(lat * D2R));
-        var pxLon = pxDeg * cosLat;
-        var screenW = w / pxLon;
-        var lo = pxLon * 1.05;
-        var hi = COLS * 360 / (1.15 * screenW);
-        var z = Math.floor(Math.log2(Math.max(1, hi)));
-        if (Math.pow(2, z) < lo) z = Math.ceil(Math.log2(lo));
-        return Math.max(3, Math.min(13, z));
+      function stageBox() {
+        var st = globeStage();
+        return { w: (st && st.clientWidth) || 1366, h: (st && st.clientHeight) || 768 };
       }
       /* 屏幕中心（相机正对）的经纬度：世界 +Z 方向经 spin 的逆变换回到球体本地 */
       function centerLL() {
@@ -14164,41 +14232,132 @@ body.climate-layer-on #tools{z-index:44}
         while (lon > 180) lon -= 360;
         return { lat: lat, lon: lon };
       }
+      /* 屏幕能看到的那片球面在 Web 墨卡托里的包围盒（归一化 u/v）。
+         从相机把屏幕边缘一圈点反投影成射线、和单位球求交，再转回球本地经纬度。
+         必须算真实可见范围：球面透视到边缘压缩得厉害，"屏幕宽 ÷ 像素每度"的
+         线性估算比实际窄一大截 —— 之前中景 1.8 时 9×6 瓦片只盖住中间，
+         屏幕四周露出一圈 8K 底图，那就是一条直线色差接缝。 */
+      function visMerc() {
+        var box = stageBox(), w = box.w, h = box.h;
+        var cam = globe.camera;
+        if (!cam || !globe.spin) return null;
+        cam.updateMatrixWorld();
+        var mv = _m.copy(globe.spin.matrixWorld).invert();
+        var o = cam.position;
+        var c = centerLL();
+        var cu = (c.lon + 180) / 360;
+        var minU = 1e9, maxU = -1e9, minV = 1e9, maxV = -1e9, hits = 0;
+        function probe(px, py) {
+          _ray.set(px / w * 2 - 1, 1 - py / h * 2, 0.25).unproject(cam).sub(o).normalize();
+          var b = o.dot(_ray), cc = o.lengthSq() - 1, disc = b * b - cc;
+          if (disc < 0) return;
+          var t = -b - Math.sqrt(disc);
+          _hit.copy(o).addScaledVector(_ray, t).applyMatrix4(mv).normalize();
+          var lat = Math.asin(Math.max(-1, Math.min(1, _hit.y))) * R2D;
+          var lon = Math.atan2(_hit.z, -_hit.x) * R2D - 180;
+          while (lon < -180) lon += 360;
+          while (lon > 180) lon -= 360;
+          var du = lon - c.lon;
+          while (du > 180) du -= 360;
+          while (du < -180) du += 360;
+          var u = cu + du / 360, v = muY(lat);
+          if (u < minU) minU = u;
+          if (u > maxU) maxU = u;
+          if (v < minV) minV = v;
+          if (v > maxV) maxV = v;
+          hits++;
+        }
+        var N = 8;
+        for (var i = 0; i <= N; i++) {
+          var fx = i / N;
+          probe(fx * w, 0); probe(fx * w, h);
+          probe(0, fx * h); probe(w, fx * h);
+        }
+        probe(w * 0.5, h * 0.5);
+        probe(w * 0.25, h * 0.25); probe(w * 0.75, h * 0.25);
+        probe(w * 0.25, h * 0.75); probe(w * 0.75, h * 0.75);
+        if (!hits) return null;
+        return { minU: minU, maxU: maxU, minV: Math.max(0, minV), maxV: Math.min(1, maxV) };
+      }
+      /* 清晰度够用的最低 zoom：瓦片像素密度 ≥ 屏幕像素密度 */
+      function densityZ(camZ, lat) {
+        var box = stageBox(), h = box.h;
+        var d = Math.max(0.018, camZ - 1);
+        var pxDeg = (h / 2) / (Math.tan(21 * D2R) * d) * (Math.PI / 180);
+        var cosLat = Math.max(0.12, Math.cos(lat * D2R));
+        var lo = pxDeg * cosLat * 1.05;
+        var z = Math.ceil(Math.log2(Math.max(1, lo)));
+        return Math.max(3, Math.min(13, z));
+      }
+      /* 选区域：从密度够用的最高 zoom 往下找，直到「可见范围 + 至少 0.9 格余量」
+         能装进 9×8 图集；装不下就降一档 zoom（宁可稍软，不能露边）。 */
+      function pickRegion(vis, camZ, lat) {
+        var z = densityZ(camZ, lat);
+        var spanU = Math.max(1e-6, vis.maxU - vis.minU);
+        var spanV = Math.max(1e-6, vis.maxV - vis.minV);
+        while (z > 3 && (spanU * Math.pow(2, z) > MAXC - 0.9 || spanV * Math.pow(2, z) > MAXR - 0.9)) z--;
+        var n = Math.pow(2, z);
+        var cols = Math.min(MAXC, Math.max(4, Math.ceil(spanU * n) + 2));
+        var rows = Math.min(MAXR, Math.max(4, Math.ceil(spanV * n) + 2));
+        var loX = vis.minU * n, hiX = vis.maxU * n;
+        var loY = vis.minV * n, hiY = vis.maxV * n;
+        var slackX = Math.max(0, cols - (hiX - loX));
+        var slackY = Math.max(0, rows - (hiY - loY));
+        /* 居中到最近整数格（floor 会吞掉半格，一边余量变 0.1 格，一挪就露边） */
+        var x0 = Math.round(loX - slackX * 0.5);
+        if (x0 > loX) x0 = Math.floor(loX);
+        if (x0 + cols < hiX) x0 = Math.ceil(hiX) - cols;
+        var y0 = Math.round(loY - slackY * 0.5);
+        if (y0 > loY) y0 = Math.floor(loY);
+        if (y0 + rows < hiY) y0 = Math.ceil(hiY) - rows;
+        y0 = Math.max(0, Math.min(n - rows, y0));
+        return { z: z, n: n, x0: x0, y0: y0, cols: cols, rows: rows,
+                 key: z + '|' + x0 + '|' + y0 + '|' + cols + '|' + rows };
+      }
+      /* 区域 W 离"盖不住屏幕"还有几格余量（瓦片格；<0 = 已经盖不住） */
+      function coverMargin(W, vis) {
+        if (!W) return -1;
+        var n = W.n;
+        var loX = vis.minU * n, hiX = vis.maxU * n;
+        var loY = vis.minV * n, hiY = vis.maxV * n;
+        var sh = Math.round((W.x0 + W.cols / 2 - (loX + hiX) / 2) / n) * n;
+        loX += sh; hiX += sh;
+        return Math.min(loX - W.x0, W.x0 + W.cols - hiX, loY - W.y0, W.y0 + W.rows - hiY);
+      }
       function tileUrl(z, x, y) {
         return 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/' +
                z + '/' + y + '/' + x;
       }
-      /* 缓存别无限涨：一圈下来 48 张，跑久了会攒几百张 */
+      /* 缓存别无限涨：一圈最多 72 张，跑久了会攒几百张 */
       function trimCache() {
-        if (cache.size <= 700) return;
+        if (cache.size <= 900) return;
         var keys = [];
         cache.forEach(function (v, k) { keys.push(k); });
-        for (var i = 0; i < keys.length - 300; i++) cache.delete(keys[i]);
+        for (var i = 0; i < keys.length - 400; i++) cache.delete(keys[i]);
       }
       function drawTile(W, img, i, j) {
         if (want !== W) return;
-        ctx.drawImage(img, i * TS, j * TS, TS, TS);
+        if (img) sctx.drawImage(img, i * TS, j * TS, TS, TS);
         W.loaded++;
-        dirty = true;
         maybeApply();
       }
-      function createWant(z, x0, y0, rows) {
-        var n = Math.pow(2, z);
-        var W = { z: z, x0: x0, y0: y0, n: n, rows: rows, cols: COLS,
-                  key: z + '|' + x0 + '|' + y0,
-                  total: COLS * rows, loaded: 0, applied: false, started: performance.now() };
+      function createWant(R) {
+        var W = { z: R.z, x0: R.x0, y0: R.y0, n: R.n, cols: R.cols, rows: R.rows,
+                  key: R.key, total: R.cols * R.rows, loaded: 0, applied: false,
+                  started: performance.now() };
         want = W;
-        ctx.clearRect(0, 0, ATW, ATH);
-        for (var j = 0; j < rows; j++) {
-          var ty = y0 + j;
-          for (var i = 0; i < COLS; i++) {
-            var tx = ((x0 + i) % n + n) % n;
-            var key = z + '/' + tx + '/' + ty;
+        sctx.clearRect(0, 0, ATW, ATH);
+        for (var j = 0; j < R.rows; j++) {
+          var ty = R.y0 + j;
+          if (ty < 0 || ty >= R.n) { W.loaded += R.cols; continue; }
+          for (var i = 0; i < R.cols; i++) {
+            var tx = ((R.x0 + i) % R.n + R.n) % R.n;
+            var key = R.z + '/' + tx + '/' + ty;
             var ent = cache.get(key);
             if (!ent) {
-              ent = { ok: 0, loading: 1, fail: 0, img: null, cbs: [] };
+              ent = { ok: 0, loading: 1, fail: 0, img: null, tries: 0, cbs: [] };
               cache.set(key, ent);
-              (function (ent2, ti, tj) {
+              (function (ent2, ti, tj, tz, ttx, tty) {
                 var img = new Image();
                 img.crossOrigin = 'anonymous';
                 img.onload = function () {
@@ -14206,18 +14365,19 @@ body.climate-layer-on #tools{z-index:44}
                   var cbs = ent2.cbs; ent2.cbs = [];
                   for (var k = 0; k < cbs.length; k++) cbs[k](img);
                 };
-                img.onerror = function () { ent2.loading = 0; ent2.fail = 1; ent2.cbs = []; };
-                img.src = tileUrl(z, tx, ty);
-              })(ent, i, j);
+                img.onerror = function () {
+                  if (ent2.tries < 2) { ent2.tries++; img.src = tileUrl(tz, ttx, tty) + '?r=' + ent2.tries; return; }
+                  ent2.loading = 0; ent2.fail = 1;
+                  var cbs = ent2.cbs; ent2.cbs = [];
+                  for (var k = 0; k < cbs.length; k++) cbs[k](null);
+                };
+                img.src = tileUrl(tz, ttx, tty);
+              })(ent, i, j, R.z, tx, ty);
             }
-            if (ent.ok) {
-              ctx.drawImage(ent.img, i * TS, j * TS, TS, TS);
-              W.loaded++;
-            } else if (ent.loading) {
-              (function (ti, tj) {
-                ent.cbs.push(function (img) { drawTile(W, img, ti, tj); });
-              })(i, j);
-            }
+            if (ent.ok) { sctx.drawImage(ent.img, i * TS, j * TS, TS, TS); W.loaded++; }
+            else if (ent.loading) {
+              (function (ti, tj) { ent.cbs.push(function (img) { drawTile(W, img, ti, tj); }); })(i, j);
+            } else { W.loaded++; }
           }
         }
         trimCache();
@@ -14228,17 +14388,22 @@ body.climate-layer-on #tools{z-index:44}
         var W = want;
         if (!W || W.applied) return;
         var now = performance.now();
-        /* 60% 到位就上屏（其余格子先露出 8K 底图，随后一格格补上）；
-           或者只到了 8 张但已经等了 1.4 秒也不再干等 */
-        if (W.loaded >= W.total || (W.loaded >= W.total - 2 && now - W.started > 6000)) {
+        if (W.loaded >= W.total ||
+            (W.loaded >= W.total - 2 && now - W.started > 5000) ||
+            now - W.started > 12000) {
+          /* 一次性：拼装区 → 上屏区，然后只上传这一次 GPU */
+          lctx.clearRect(0, 0, ATW, ATH);
+          lctx.drawImage(stageC, 0, 0);
+          tex.needsUpdate = true;
           W.applied = true;
           cur = W;
-          if (uRect) uRect.value.set(W.x0 / W.n, W.y0 / W.n, W.cols / W.n, W.rows / W.n);
-          if (uV) uV.value = W.rows / MAXROWS;
-          tex.needsUpdate = true;
-          dirty = false;
+          if (uRect) {
+            var xw = ((W.x0 % W.n) + W.n) % W.n;
+            uRect.value.set(xw / W.n, W.y0 / W.n, W.cols / W.n, W.rows / W.n);
+          }
+          if (uU) uU.value = W.cols / MAXC;
+          if (uV) uV.value = W.rows / MAXR;
           targetOn = 1;
-          if (!globe.camMode || globe.camMode === 'far') { /* 不改 camMode */ }
         }
       }
       function ensureUniforms() {
@@ -14248,6 +14413,7 @@ body.climate-layer-on #tools{z-index:44}
         m.uniforms.uTileMap.value = tex;
         uOn = m.uniforms.uTileOn;
         uRect = m.uniforms.uTileRect;
+        uU = m.uniforms.uTileU;
         uV = m.uniforms.uTileV;
         return true;
       }
@@ -14271,43 +14437,44 @@ body.climate-layer-on #tools{z-index:44}
         a.style.opacity = uOn.value > 0.25 ? '1' : '0';
         if (now - lastCheck < 140) return;
         lastCheck = now;
-        if (dirty && cur && cur.applied) {
-          if (now - lastUp > 150) { tex.needsUpdate = true; dirty = false; lastUp = now; }
-        } else if (dirty) {
-          dirty = false;
-        }
         if (!globe.spin || globe.solarOn) { targetOn = 0; return; }
-        var camZ = globe.camTarget || CAM_FAR;
-        /* 全球视角（camZ ≥ 2.35）不用瓦片：这时屏幕密度低于 8K 底图的分辨率，
-           底图本来就够清楚，还省掉开页就拉 48 张瓦片。放大过这条线自动启用。 */
+        /* 用**相机实际距离**而不是 camTarget：滚轮一拨 camTarget 立刻跳到 1.025，
+           但相机要 1~2 秒才飞到（中途还可能卡在 2~3 之间）。之前拿 camTarget
+           判 threshold/密度，却拿实际相机位置算可见范围 —— 两者错位时每 140ms
+           就按一个不稳定的区域重建一轮 63 张瓦片（请求翻倍、图集反复上传），
+           实测回近景那几秒掉到 10fps。现在统一按实际距离，并在移动中只记时刻。 */
+        var camZ = (globe.camera && globe.camera.position.z) || globe.camTarget || CAM_FAR;
+        /* 全球视角（camZ ≥ 2.35）仍用 8K 底图：地球只占屏幕一小块，瓦片收益低 */
         if (camZ >= 2.35) { targetOn = 0; return; }
         var c = centerLL();
+        var vis = visMerc();
+        if (!vis) { targetOn = 0; return; }
+        /* 相机还在动：记下时刻，停稳 200ms 再换区域（中间不作废、不重发请求） */
         if (Math.abs(camZ - lastCamZ) > 0.004 ||
             Math.abs(c.lon - lastLon) > 0.05 || Math.abs(c.lat - lastLat) > 0.05) {
           lastCamZ = camZ; lastLon = c.lon; lastLat = c.lat; moveT = now;
         }
-        if (now - moveT < 220) return;
-        var z = pickZ(camZ, c.lat);
-        var n = Math.pow(2, z);
-        /* 高纬墨卡托纵向拉伸大：纬度 >50° 多用两行，免得上下露底图 */
-        var rows = (Math.abs(c.lat) > 50) ? 8 : 6;
-        var x0 = Math.round(((c.lon + 180) / 360) * n - COLS / 2);
-        var y0 = Math.round(muY(c.lat) * n - rows / 2);
-        y0 = Math.max(0, Math.min(n - rows, y0));
-        /* 相近区域不重载：中心在 atlas 里够用就行（移动超过 1.5 个瓦片才换） */
-        var ref = want || cur;
-        if (ref && ref.z === z && Math.abs(ref.x0 - x0) <= 1 && Math.abs(ref.y0 - y0) <= 1) {
-          if (want && !want.applied) maybeApply();
-          return;
-        }
-        if (want && want.z === z && Math.abs(want.x0 - x0) <= 1 && Math.abs(want.y0 - y0) <= 1) return;
-        createWant(z, x0, y0, rows);
+        var margin = coverMargin(cur, vis);
+        lastMargin = margin;
+        /* 上屏的表还盖得住 → 保持显示；盖不住（margin<0）→ 整体淡出到底图，
+           绝不让露出来的边变成一条直线色差接缝 */
+        if (cur && margin >= 0) targetOn = 1;
+        else if (cur && margin < 0) targetOn = 0;
+        if (now - moveT < 200) return;
+        var R = pickRegion(vis, camZ, c.lat);
+        lastInfo = 'span ' + (vis.maxU-vis.minU).toFixed(3) + 'x' + (vis.maxV-vis.minV).toFixed(3) + ' z' + R.z + ' ' + R.cols + 'x' + R.rows;
+        if (want && want.key === R.key) { maybeApply(); return; }
+        /* 当前表还盖得宽裕（同 zoom、四周留 ≥0.35 格）：不为了更居中而重载 */
+        if (cur && cur.z === R.z && margin >= 0.35) return;
+        createWant(R);
       }
       globe.tileTick = tileTick;
       globe.__tileDbg = function () {
         return { z: cur ? cur.z : 0, loaded: want ? want.loaded : 0,
-                 total: want ? want.total : COLS * 6,
-                 on: uOn ? uOn.value : 0, x0: cur ? cur.x0 : 0, y0: cur ? cur.y0 : 0 };
+                 total: want ? want.total : MAXC * 6,
+                 on: uOn ? uOn.value : 0, x0: cur ? cur.x0 : 0, y0: cur ? cur.y0 : 0,
+                 cols: cur ? cur.cols : 0, rows: cur ? cur.rows : 0,
+                 margin: lastMargin, wrows: want ? want.rows : 0, info: lastInfo };
       };
     })();
 
@@ -14634,6 +14801,7 @@ body.climate-layer-on #tools{z-index:44}
       if (!w2 || !h2) return;
       camera.aspect = w2 / h2;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(renderDpr(w2, h2));
       renderer.setSize(w2, h2, false);
       /* 视口一变，"整球入画"所需的距离也变（竖窗口时水平方向更紧）。
          处在这两个"贴合"状态时要把相机重新对到新值上，否则窗口一改
@@ -17655,8 +17823,10 @@ body.climate-layer-on #tools{z-index:44}
       /* 定位时要"点哪儿算哪儿"，标签不能接事件 —— 否则点在国名上会弹档案。
          立刻刷一遍，不等下一帧（那一帧的空窗里手快正好点进去）。 */
       (globe.labels || []).forEach(function (L) {
-        L.el.style.pointerEvents = (globe.timeMode || globe.probeMode)
+        var pv = (globe.timeMode || globe.probeMode)
           ? 'none' : (L.iso ? 'auto' : '');
+        L._pe = pv === 'none' ? 'n' : (pv === 'auto' ? 'a' : '');
+        L.el.style.pointerEvents = pv;
       });
       /* 三种定位是独立的查询工具，不改变当前看的图层 ——
          在地球仪模式下也能问"这里是气候/海拔"，只是不给图看。 */
