@@ -87,3 +87,6 @@ _real/web/pdf/
 # 每日自动更新的实时数据（GitHub Actions 传到 OBS，不入库避免历史膨胀）
 assets/tex/temp-live-data.bin
 assets/tex/temp-live.json
+
+# 构建脚本的本地瓦片缓存（scripts/build_sat_world.py 等）
+.cache/

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="build" content="2026-12-18-B">
+<meta name="build" content="2026-12-18-C">
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/favicon.png">
 <!-- OBS 是图片/音频/贴图的唯一源站。提早点亮 DNS 和 TLS：
@@ -3713,6 +3713,15 @@ body.climate-layer-on #tools{z-index:44}
     <section class="tg tg-wide">
       <h3>图层</h3>
       <div class="tg-r">
+        <button class="tool-btn" id="btn-sat" type="button" aria-pressed="true" aria-label="关闭卫星底图">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="8.3"/>
+            <path d="M3.9 9.4c2.6 1.5 5.4 1.5 8.1 0s5.5-1.5 8.1 0"/>
+            <path d="M3.9 14.6c2.6-1.5 5.4-1.5 8.1 0s5.5 1.5 8.1 0"/>
+            <path d="M12 3.7v16.6"/>
+          </svg>
+          <span class="tbn">卫星</span>
+        </button>
         <button class="tool-btn" id="btn-climate" type="button" aria-pressed="false" aria-label="显示气候带">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="8.6" cy="8.4" r="2.8"/>
@@ -8444,6 +8453,7 @@ body.climate-layer-on #tools{z-index:44}
     'climate-tiny.webp': 'c17cc8e9',
     'climate.webp': 'bf19be1f',
     'climate_idx.png': '9985acdc',
+    'sat-world.webp': '81bbcd4f',
     'temp-annual-data.bin': 'a1bfbf4c',
     'temp-annual-lo.webp': '96df3c1d',
     'temp-annual-tiny.webp': 'f4bdf88d',
@@ -8799,14 +8809,24 @@ body.climate-layer-on #tools{z-index:44}
          气候贴图海洋处 alpha=0，于是海面仍透出底下的卫星影像；
          地形贴图不透明，整颗球换成地图册式的高程着色。 */
       uLayerMap: { value: null },
-      /* 卫星影像瓦片 atlas（Esri World Imagery）：uTileMap 一张 8×6 瓦片的
-         拼接图，uTileRect = 该区域在 Web 墨卡托空间里的 (x0, y0, xspan, yspan)；
-         uTileOn 是淡入系数。未就绪时 uTileOn=0，着色器完全不采样。 */
+      /* 卫星图层（Esri World Imagery）：
+         · uSatMap 是 2048×2048 的整幅世界底图（z3 卫星影像，与区域瓦片同源，
+           色调一致），uSatOn 是卫星底图的淡入系数（=0 时整个卫星分支都不采样，
+           回到 8K 底图）；
+         · uTileMap / uTileMap2 是两层区域高倍瓦片（新旧交替：新区域盖在旧区域
+           上面，旧区域一直留着当底，不再退回 8K），uTileRect* 是区域在归一化
+           墨卡托空间里的矩形 (x0, y0, xspan, yspan)，uTileOn* 是各自的不透明度。
+         · 画布按区域实际大小（cols×rows 块 256px）建，uTileU/V 恒为 1。 */
+      uSatMap: { value: null },
+      uSatOn: { value: 0 },
       uTileMap: { value: null },
       uTileRect: { value: new THREE.Vector4(0, 0, 1, 1) },
-      uTileU: { value: 1 },       // 广度：atlas 实际用了几列 / 画布总列数（≤9/9）
-      uTileV: { value: 1 },       // 行度：atlas 实际用了几行 / 画布总行数（≤8/8）
+      uTileU: { value: 1 },
+      uTileV: { value: 1 },
       uTileOn: { value: 0 },
+      uTileMap2: { value: null },
+      uTileRect2: { value: new THREE.Vector4(0, 0, 1, 1) },
+      uTileOn2: { value: 0 },
       /* 气温层：数据贴图（R16 归一化温度）+ 27 档调色板 + 开关 */
       uTempMap: { value: null },
       uTempLut: { value: null },
@@ -8949,6 +8969,11 @@ body.climate-layer-on #tools{z-index:44}
       'uniform float uTileU;',
       'uniform float uTileV;',
       'uniform float uTileOn;',
+      'uniform sampler2D uSatMap;',
+      'uniform float uSatOn;',
+      'uniform sampler2D uTileMap2;',
+      'uniform vec4 uTileRect2;',
+      'uniform float uTileOn2;',
       'uniform sampler2D uTempMap;',
       'uniform sampler2D uTempLut;',
       'uniform float uTempOn;',
@@ -9012,40 +9037,55 @@ body.climate-layer-on #tools{z-index:44}
       '  float shade = mix(1.0 - mix(0.60, 0.92, uTerrK) * uShade,',
       '                    1.0 + mix(0.20, 0.34, uTerrK) * uShade,',
       '                    smoothstep(-0.55, 0.85, sdot));',
-      /* ---------- 卫星影像瓦片 ----------
-         uTileMap 是 8×6 块 256px 墨卡托瓦片的 atlas，uTileRect 是它在
-         归一化墨卡托坐标（0..1，y 从北往下）里的矩形。从等距柱状 vUv
-         反推经纬度、再算墨卡托坐标，落到 atlas 里采样。
-         边缘 4.5% 做渐隐；没画到的格子（canvas 透明，a=0）继续保持底图，
-         所以加载过程中是逐块浮现，不会出现黑块。 */
-      /* ---------- 卫星影像瓦片（按需采样）----------
-         uTileMap 是 ≤9×8 块 256px 墨卡托瓦片的 atlas，uTileRect 是它在归一化
-         墨卡托坐标里的矩形，uTileU/uTileV 是已用列/行占画布的比例。
-         从等距柱状 vUv 反推经纬度、再算墨卡托坐标落到 atlas 里采样。
-         先采瓦片：深缩放时屏幕 100% 被瓦片盖住（tileThit=1），这时直接跳过
-         8K/4K 底图与海面修正三次采样 —— 集显上的像素填充成本主要就来自它们。
-         没命中或边缘 2% 羽化时才回去采底图。 */
+      /* ---------- 卫星图层（底图 = Esri 世界瓦片，上面叠两层区域高倍瓦片）----------
+         uSatOn>0 时不再看 8K 底图：底图直接取 uSatMap（整幅 z3 世界卫星图，
+         与区域瓦片同源同色调），这样世界上任何一处没被区域瓦片盖住时，
+         露出来的也是同一套影像，不会再出现"瓦片 ↔ 8K 地图"的色差接缝。
+         区域瓦片两层（uTileMap2 新、uTileMap 旧）：新区域就绪前旧区域一直
+         留着，完全盖住屏幕（detHit=1）时跳过底图采样。
+         所有瓦片命中权重都乘 uSatOn：关掉卫星图层时整层一起淡回 8K 底图。 */
       '  vec3 baseDay;',
-      '  vec3 tileCol = vec3(0.0);',
-      '  float tileThit = 0.0;',
-      '  if (uTileOn > 0.001) {',
+      '  vec3 detCol = vec3(0.0);',
+      '  float detHit = 0.0;',
+      '  float satK = 0.0;',
+      '  vec3 satCol = vec3(0.0);',
+      '  if (uSatOn > 0.001) {',
       '    float tlon = vUv.x * 360.0 - 180.0;',
       '    float tlat = clamp(vUv.y * 180.0 - 90.0, -85.04, 85.04);',
       '    float tla = radians(tlat);',
       '    float tmx = (tlon + 180.0) / 360.0;',
       '    float tmy = 0.5 - log(tan(tla) + 1.0 / cos(tla)) / 6.283185307179586;',
-      /* 区域跨日界线时 x0 取模后会小于西界，经度 0° 附近要把 tmx 加一圈 */
-      '    if (tmx < uTileRect.x) tmx += 1.0;',
-      '    vec2 tuv = vec2((tmx - uTileRect.x) / uTileRect.z, (tmy - uTileRect.y) / uTileRect.w);',
-      '    if (tuv.x > 0.0 && tuv.x < 1.0 && tuv.y > 0.0 && tuv.y < 1.0) {',
-      '      vec2 te = smoothstep(vec2(0.0), vec2(0.02), tuv) * (vec2(1.0) - smoothstep(vec2(0.98), vec2(1.0), tuv));',
-      '      vec4 ts = texture2D(uTileMap, vec2(tuv.x * uTileU, tuv.y * uTileV));',
-      '      tileCol = s2l(ts.rgb);',
-      '      tileThit = te.x * te.y * uTileOn * step(0.5, ts.a);',
+      /* 顺序：旧层 uTileMap（底）→ 新层 uTileMap2（盖在上面）。 */
+      '    if (uTileOn > 0.001) {',
+      '      float mx1 = tmx; if (mx1 < uTileRect.x) mx1 += 1.0;',
+      '      vec2 t1 = vec2((mx1 - uTileRect.x) / uTileRect.z, (tmy - uTileRect.y) / uTileRect.w);',
+      '      if (t1.x > 0.0 && t1.x < 1.0 && t1.y > 0.0 && t1.y < 1.0) {',
+      '        vec2 e1 = smoothstep(vec2(0.0), vec2(0.02), t1) * (vec2(1.0) - smoothstep(vec2(0.98), vec2(1.0), t1));',
+      '        vec4 c1 = texture2D(uTileMap, t1);',
+      '        detCol = s2l(c1.rgb);',
+      '        detHit = e1.x * e1.y * uTileOn * step(0.5, c1.a);',
+      '      }',
+      '    }',
+      '    if (uTileOn2 > 0.001) {',
+      '      float mx2 = tmx; if (mx2 < uTileRect2.x) mx2 += 1.0;',
+      '      vec2 t2 = vec2((mx2 - uTileRect2.x) / uTileRect2.z, (tmy - uTileRect2.y) / uTileRect2.w);',
+      '      if (t2.x > 0.0 && t2.x < 1.0 && t2.y > 0.0 && t2.y < 1.0) {',
+      '        vec2 e2 = smoothstep(vec2(0.0), vec2(0.02), t2) * (vec2(1.0) - smoothstep(vec2(0.98), vec2(1.0), t2));',
+      '        vec4 c2 = texture2D(uTileMap2, t2);',
+      '        float h2 = e2.x * e2.y * uTileOn2 * step(0.5, c2.a);',
+      '        detCol = mix(detCol, s2l(c2.rgb), h2);',
+      '        detHit = mix(detHit, 1.0, h2);',
+      '      }',
+      '    }',
+      '    detHit *= uSatOn;',
+      '    if (detHit < 0.999) {',
+      '      vec4 wc = texture2D(uSatMap, vec2(tmx, tmy));',
+      '      satCol = s2l(wc.rgb);',
+      '      satK = uSatOn * step(0.5, wc.a);',
       '    }',
       '  }',
-      '  if (tileThit > 0.999) {',
-      '    baseDay = tileCol;',
+      '  if (detHit > 0.999 || satK > 0.999) {',
+      '    baseDay = mix(satCol, detCol, detHit);',
       '  } else {',
       '    oceanGain = texture2D(uOceanFix, vUv).rgb * 1.60 + 0.40;',
       /* 放大时用 8K 原图（k→1），缩小时用带 mipmap 的 4K（k→0），只采真正用得到的那张 */
@@ -9058,7 +9098,8 @@ body.climate-layer-on #tools{z-index:44}
       '      vec3 dB = s2l(texture2D(dayMapB, vUv).rgb) * oceanGain;',
       '      baseDay = mix(dA, dB, k);',
       '    }',
-      '    if (tileThit > 0.001) baseDay = mix(baseDay, tileCol, tileThit);',
+      '    if (satK > 0.001) baseDay = mix(baseDay, satCol, satK);',
+      '    if (detHit > 0.001) baseDay = mix(baseDay, detCol, detHit);',
       '  }',
       '  vec3 day = baseDay * limb * shade;',
       /* ---------- 海面反光 ----------
@@ -9815,6 +9856,11 @@ body.climate-layer-on #tools{z-index:44}
        Math.abs(globe.camera.position.z - (globe.camTarget || CAM_FAR)) > 0.004);
     var cityM = globe.spin.matrixWorld.elements;   /* 矩阵每帧取一次，城市用它做旋转 */
     var camX = camPos.x, camY = camPos.y, camZ = camPos.z;
+    /* 标签锚点离球面的抬高量：远看 0.02 避免和球面打架；贴到地表（camZ→1.025）
+       时按比例收回到 ~0.003 —— 相机高度只有 0.025，抬高 0.02 会把偏开视点
+       零点几度的城市名透视放大好几倍、飘到离真实位置几百像素外。 */
+    var lr = 1 + Math.min(0.02, 0.12 * Math.max(0, camZ - 1));
+    var lrK = lr / 1.02;
     for (var i = 0; i < arr.length; i++) {
       var L = arr[i];
 
@@ -9832,7 +9878,7 @@ body.climate-layer-on #tools{z-index:44}
            免得两个点分数接近时名字左右横跳）。 */
         dot = -2;
         for (var ai = 0; ai < L.alts.length; ai++) {
-          llToVec3(L.alts[ai][0], L.alts[ai][1], 1.02, _lp);
+          llToVec3(L.alts[ai][0], L.alts[ai][1], lr, _lp);
           _lp.applyMatrix4(globe.spin.matrixWorld);
           var dv = (_lp.x * camPos.x + _lp.y * camPos.y + _lp.z * camPos.z) /
                    (_lp.length() * camLen);
@@ -9846,12 +9892,13 @@ body.climate-layer-on #tools{z-index:44}
         var vx = cityM[0] * L.bx + cityM[4] * L.by + cityM[8] * L.bz;
         var vy = cityM[1] * L.bx + cityM[5] * L.by + cityM[9] * L.bz;
         var vz = cityM[2] * L.bx + cityM[6] * L.by + cityM[10] * L.bz;
+        if (lrK !== 1) { vx *= lrK; vy *= lrK; vz *= lrK; }
         L.v.set(vx, vy, vz);
-        dot = (vx * camX + vy * camY + vz * camZ) / (1.02 * camLen);
+        dot = (vx * camX + vy * camY + vz * camZ) / (lr * camLen);
         /* 背对镜头/靠球缘的绝大多数城市：判完 dot 直接跳过后面整段 */
         if (dot < 0.28) { if (L.on) hideLabel(L); continue; }
       } else {
-        llToVec3(L.lon, L.lat, 1.02, L.v);
+        llToVec3(L.lon, L.lat, lr, L.v);
         L.v.applyMatrix4(globe.spin.matrixWorld);
         // 与相机方向的夹角余弦：1 = 正在视点中心，0 = 球的侧面
         dot = (L.v.x * camPos.x + L.v.y * camPos.y + L.v.z * camPos.z) /
@@ -14173,47 +14220,129 @@ body.climate-layer-on #tools{z-index:44}
     });
 
 
-    /* ---------- 卫星影像瓦片（默认底图，Esri World Imagery）----------
-       打开网站就是这套影像：按屏幕**实际可见范围**（从相机反投影 + 射线与
-       球面求交）选 zoom 与区域，取视野周围最多 9×8 块 256px 瓦片拼成图集，
-       片元着色器按 经纬度 → Web 墨卡托 采样。
-       两条硬规则：
-       ① 覆盖：区域必须完整盖住屏幕。盖不住时宁可回到 8K 底图（整体淡出），
-          也不能让底图从瓦片旁边露出来 —— 两者颜色完全不一样，露边就是一条
-          直线接缝（用户看到的就是这个）。
-       ② 双缓冲：加载时往离屏画布画，全部到齐才一次性拷到上屏画布并上传 GPU。
-          以前是同一个 canvas、画到一半就 tex.needsUpdate，不仅每次加载要反复
-          上传 18.9MB 图集，屏幕还会按旧矩形采新区块的内容 → 花屏 + 卡顿。 */
+    /* ---------- 卫星图层（Esri World Imagery 瓦片）----------
+       「卫星」是图层区里一个独立的开关（默认开）：
+
+       · 开：整颗球都铺 Esri World Imagery。
+           - 世界视角 / 中景 → 整幅世界底图 sat-world.webp（2048²，z3 卫星影像，
+             和区域瓦片同源同色调，OBS 上一张 webp 约 350KB，首屏一个请求就位）；
+           - 相机距离 < SAT_DETAIL_Z → 再叠一层区域高倍瓦片（≤9×8 块 256px，
+             按屏幕真实可见范围选 zoom，片元着色器按经纬度 → 墨卡托采样）。
+       · 关：回到原来的 8K 底图（earth-day-8k.webp）。
+
+       解决的老问题：
+       ① 以前相机距离 ≥2.35 用 8K、<2.35 用瓦片，两套图色调完全不一样；每次换
+          视角（点国家、拖球、缩放）都可能从瓦片掉回 8K 再跳回瓦片，中间还要等
+          5~6 秒（Esri 单域名 HTTP/1.1 只有 6 条连接，一张瓦片 ~0.9s，60 张要
+          8 轮）。现在底图本身就是同色系的卫星世界图，旧区域瓦片一直留在屏幕上
+          当底，新区域从中心向外加载，齐了再整层淡入 —— 全程不会再见到 8K。
+       ② 区域瓦片用两层轮换（uTileMap2 新 / uTileMap 旧）：新区域的第一张
+          瓦片回来之前旧区域一直在，盖不住的地方露出的是同色系的世界底图，
+          没有直线色差接缝。
+       ③ 放缩跨阈值时不再干等：
+           - 滚轮往近处滚的瞬间就按"目标距离"预测目标区域，提前把屏幕中心
+             那一批瓦片排进请求队列（预取进同一个缓存）；
+           - 区域加载按中心优先排序，屏幕范围内的瓦片到齐就先上屏（双层结构
+             允许先上屏、余量瓦片随后补齐），不要求全部 40~60 张都到齐；
+           - 停下后顺手预取下一档 zoom 的中心子瓦片，连放大时每一档都近乎瞬切。 */
     (function () {
       var MAXC = 9, MAXR = 8, TS = 256;
-      var ATW = MAXC * TS, ATH = MAXR * TS;
-      var live = document.createElement('canvas');
-      live.width = ATW; live.height = ATH;
-      var lctx = live.getContext('2d');
-      var stageC = document.createElement('canvas');
-      stageC.width = ATW; stageC.height = ATH;
-      var sctx = stageC.getContext('2d');
-      var tex = new THREE.CanvasTexture(live);
-      /* CanvasTexture 默认 flipY=true：上传时上下翻转，tuv.y=0（北）会采到画布底部
-         （未画的行）——顶边一条退回底图变糊，而且整幅影像南北颠倒。
-         行序本来就是从北往南画的，关掉 flipY。 */
-      tex.flipY = false;
-      tex.minFilter = THREE.LinearFilter;
-      tex.magFilter = THREE.LinearFilter;
-      tex.generateMipmaps = false;
-      tex.wrapS = THREE.ClampToEdgeWrapping;
-      tex.wrapT = THREE.ClampToEdgeWrapping;
+      var SAT_DETAIL_Z = 2.35;    // 相机距离小于它才铺区域高倍瓦片
+      var SAT_PREFETCH_Z = 2.55;  // 目标距离小于它就开始预取
+      if (globe.satOn === undefined) globe.satOn = true;
 
-      var cache = new Map();        // 'z/x/y' -> { ok, loading, fail, img, cbs }
-      var want = null;              // 正在加载的区域
-      var cur = null;               // 已上屏的区域
-      var uOn = null, uRect = null, uU = null, uV = null;
-      var targetOn = 0;
-      var lastCheck = 0, lastMargin = -9, lastInfo = '';
-      var lastCamZ = -1, lastLon = 1e9, lastLat = 1e9, moveT = 0;
       var _v = new THREE.Vector3(), _m = new THREE.Matrix4();
       var _ray = new THREE.Vector3(), _hit = new THREE.Vector3();
-      var attr = null;
+
+      /* ---------- 整幅世界卫星底图（assets/tex/sat-world.webp）---------- */
+      var satTex = null, satLoading = false, satFails = 0, satVal = 0;
+      function loadSatWorld() {
+        if (satTex || satLoading) return;
+        satLoading = true;
+        var ver = (typeof TEX_VER !== 'undefined' && TEX_VER['sat-world.webp']) || '';
+        var bases = (typeof OBS_BASE === 'string' && OBS_BASE
+          ? [OBS_BASE + 'assets/tex/'] : []).concat(['assets/tex/']);
+        var loader = new THREE.TextureLoader();
+        loader.setCrossOrigin('anonymous');
+        var i = 0;
+        (function next() {
+          if (i >= bases.length) {
+            satLoading = false; satFails++;
+            if (satFails < 20) setTimeout(loadSatWorld, 2500);
+            return;
+          }
+          loader.load(bases[i++] + 'sat-world.webp' + (ver ? '?v=' + ver : ''), function (t) {
+            /* 和瓦片画布一样：采样坐标 tmy 从北往南增，必须关掉默认的 flipY 翻转 */
+            t.flipY = false;
+            t.generateMipmaps = true;
+            t.minFilter = THREE.LinearMipmapLinearFilter;
+            t.magFilter = THREE.LinearFilter;
+            t.wrapS = THREE.RepeatWrapping;      // 整幅世界左右首尾相接，180° 经线无缝
+            t.wrapT = THREE.ClampToEdgeWrapping;
+            var an = 1;
+            try {
+              var r = globe.renderer;
+              if (r && r.capabilities && r.capabilities.getMaxAnisotropy) {
+                an = Math.min(4, r.capabilities.getMaxAnisotropy());
+              }
+            } catch (e0) {}
+            t.anisotropy = an;
+            t.needsUpdate = true;
+            satTex = t; satLoading = false;
+          }, undefined, next);
+        })();
+      }
+      loadSatWorld();
+
+      /* ---------- 瓦片缓存（区域瓦片与预取共用；'z/x/y' 为键）---------- */
+      var cache = new Map();
+      function tileUrl(z, x, y) {
+        return 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/' +
+               z + '/' + y + '/' + x;
+      }
+      function startTile(z, tx, ty) {
+        var key = z + '/' + tx + '/' + ty;
+        var ent = cache.get(key);
+        if (ent) return ent;
+        ent = { ok: 0, loading: 1, fail: 0, img: null, tries: 0, cbs: [] };
+        cache.set(key, ent);
+        var img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = function () {
+          ent.ok = 1; ent.loading = 0; ent.img = img;
+          var cbs = ent.cbs; ent.cbs = [];
+          for (var k = 0; k < cbs.length; k++) cbs[k](img);
+        };
+        img.onerror = function () {
+          if (ent.tries < 2) {
+            ent.tries++;
+            img.src = tileUrl(z, tx, ty) + '?r=' + ent.tries;
+            return;
+          }
+          ent.loading = 0; ent.fail = 1;
+          var cbs = ent.cbs; ent.cbs = [];
+          for (var k = 0; k < cbs.length; k++) cbs[k](null);
+        };
+        img.src = tileUrl(z, tx, ty);
+        return ent;
+      }
+      function requestTile(z, tx, ty, cb) {
+        var ent = startTile(z, tx, ty);
+        if (ent.ok) { cb(ent.img); return; }
+        if (ent.loading) { ent.cbs.push(cb); return; }
+        cb(null);
+      }
+      function warmTile(z, tx, ty) {
+        if (cache.has(z + '/' + tx + '/' + ty)) return;
+        startTile(z, tx, ty);
+      }
+      /* 缓存别无限涨：一圈最多几十张、预取每档十来张，跑久了会攒上千张 */
+      function trimCache() {
+        if (cache.size <= 420) return;
+        var keys = [];
+        cache.forEach(function (v, k) { if (!v.loading) keys.push(k); });
+        for (var i = 0; i < keys.length - 240; i++) cache.delete(keys[i]);
+      }
 
       function muY(lat) {
         var la = Math.max(-85.04, Math.min(85.04, lat)) * Math.PI / 180;
@@ -14234,9 +14363,7 @@ body.climate-layer-on #tools{z-index:44}
       }
       /* 屏幕能看到的那片球面在 Web 墨卡托里的包围盒（归一化 u/v）。
          从相机把屏幕边缘一圈点反投影成射线、和单位球求交，再转回球本地经纬度。
-         必须算真实可见范围：球面透视到边缘压缩得厉害，"屏幕宽 ÷ 像素每度"的
-         线性估算比实际窄一大截 —— 之前中景 1.8 时 9×6 瓦片只盖住中间，
-         屏幕四周露出一圈 8K 底图，那就是一条直线色差接缝。 */
+         必须算真实可见范围：球面透视到边缘压缩得厉害，线性估算比实际窄一大截。 */
       function visMerc() {
         var box = stageBox(), w = box.w, h = box.h;
         var cam = globe.camera;
@@ -14289,10 +14416,8 @@ body.climate-layer-on #tools{z-index:44}
         var z = Math.ceil(Math.log2(Math.max(1, lo)));
         return Math.max(3, Math.min(13, z));
       }
-      /* 选区域：从密度够用的最高 zoom 往下找，直到「可见范围 + 至少 0.9 格余量」
-         能装进 9×8 图集；装不下就降一档 zoom（宁可稍软，不能露边）。 */
-      function pickRegion(vis, camZ, lat) {
-        var z = densityZ(camZ, lat);
+      /* 按给定 zoom 生成一个区域（必要时往下降以装进 9×8 图集） */
+      function regionForZ(vis, z) {
         var spanU = Math.max(1e-6, vis.maxU - vis.minU);
         var spanV = Math.max(1e-6, vis.maxV - vis.minV);
         while (z > 3 && (spanU * Math.pow(2, z) > MAXC - 0.9 || spanV * Math.pow(2, z) > MAXR - 0.9)) z--;
@@ -14314,9 +14439,14 @@ body.climate-layer-on #tools{z-index:44}
         return { z: z, n: n, x0: x0, y0: y0, cols: cols, rows: rows,
                  key: z + '|' + x0 + '|' + y0 + '|' + cols + '|' + rows };
       }
+      /* 选区域：从密度够用的最高 zoom 往下找，直到「可见范围 + 至少 0.9 格余量」
+         能装进 9×8 图集（宁可稍软，不能露边）。 */
+      function pickRegion(vis, camZ, lat) {
+        return regionForZ(vis, densityZ(camZ, lat));
+      }
       /* 区域 W 离"盖不住屏幕"还有几格余量（瓦片格；<0 = 已经盖不住） */
       function coverMargin(W, vis) {
-        if (!W) return -1;
+        if (!W) return -9;
         var n = W.n;
         var loX = vis.minU * n, hiX = vis.maxU * n;
         var loY = vis.minV * n, hiY = vis.maxV * n;
@@ -14324,158 +14454,392 @@ body.climate-layer-on #tools{z-index:44}
         loX += sh; hiX += sh;
         return Math.min(loX - W.x0, W.x0 + W.cols - hiX, loY - W.y0, W.y0 + W.rows - hiY);
       }
-      function tileUrl(z, x, y) {
-        return 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/' +
-               z + '/' + y + '/' + x;
+      function isVisTile(R, vis, i, j) {
+        var n = R.n, xi = R.x0 + i, yi = R.y0 + j;
+        return (xi + 1) / n > vis.minU && xi / n < vis.maxU &&
+               (yi + 1) / n > vis.minV && yi / n < vis.maxV;
       }
-      /* 缓存别无限涨：一圈最多 72 张，跑久了会攒几百张 */
-      function trimCache() {
-        if (cache.size <= 900) return;
-        var keys = [];
-        cache.forEach(function (v, k) { keys.push(k); });
-        for (var i = 0; i < keys.length - 400; i++) cache.delete(keys[i]);
+      /* 屏幕中心那一块（可见范围中间 ~52%）：先上屏让中间先清晰，四边随后补齐 */
+      function isCoreTile(R, vis, i, j) {
+        var n = R.n, xi = R.x0 + i, yi = R.y0 + j;
+        var cu = (vis.minU + vis.maxU) * 0.5, cv = (vis.minV + vis.maxV) * 0.5;
+        var hu = (vis.maxU - vis.minU) * 0.22, hv = (vis.maxV - vis.minV) * 0.22;
+        return (xi + 1) / n > cu - hu && xi / n < cu + hu &&
+               (yi + 1) / n > cv - hv && yi / n < cv + hv;
       }
-      function drawTile(W, img, i, j) {
-        if (want !== W) return;
-        if (img) sctx.drawImage(img, i * TS, j * TS, TS, TS);
-        W.loaded++;
-        maybeApply();
+      /* 按"目标相机距离"预测停止后的区域（只改相机 z 量一下可见范围，随即还原） */
+      function predictRegion(camZ) {
+        var cam = globe.camera;
+        if (!cam || !globe.spin) return null;
+        var save = cam.position.z;
+        var zz = Math.max(CAM_MIN, Math.min(CAM_MAX, camZ));
+        cam.position.z = zz;
+        cam.updateMatrixWorld();
+        var vis = visMerc();
+        cam.position.z = save;
+        cam.updateMatrixWorld();
+        if (!vis) return null;
+        var c = centerLL();
+        return { R: pickRegion(vis, zz, c.lat), vis: vis };
       }
-      function createWant(R) {
-        var W = { z: R.z, x0: R.x0, y0: R.y0, n: R.n, cols: R.cols, rows: R.rows,
-                  key: R.key, total: R.cols * R.rows, loaded: 0, applied: false,
-                  started: performance.now() };
-        want = W;
-        sctx.clearRect(0, 0, ATW, ATH);
-        for (var j = 0; j < R.rows; j++) {
-          var ty = R.y0 + j;
-          if (ty < 0 || ty >= R.n) { W.loaded += R.cols; continue; }
-          for (var i = 0; i < R.cols; i++) {
-            var tx = ((R.x0 + i) % R.n + R.n) % R.n;
-            var key = R.z + '/' + tx + '/' + ty;
-            var ent = cache.get(key);
-            if (!ent) {
-              ent = { ok: 0, loading: 1, fail: 0, img: null, tries: 0, cbs: [] };
-              cache.set(key, ent);
-              (function (ent2, ti, tj, tz, ttx, tty) {
-                var img = new Image();
-                img.crossOrigin = 'anonymous';
-                img.onload = function () {
-                  ent2.ok = 1; ent2.loading = 0; ent2.img = img;
-                  var cbs = ent2.cbs; ent2.cbs = [];
-                  for (var k = 0; k < cbs.length; k++) cbs[k](img);
-                };
-                img.onerror = function () {
-                  if (ent2.tries < 2) { ent2.tries++; img.src = tileUrl(tz, ttx, tty) + '?r=' + ent2.tries; return; }
-                  ent2.loading = 0; ent2.fail = 1;
-                  var cbs = ent2.cbs; ent2.cbs = [];
-                  for (var k = 0; k < cbs.length; k++) cbs[k](null);
-                };
-                img.src = tileUrl(tz, ttx, tty);
-              })(ent, i, j, R.z, tx, ty);
-            }
-            if (ent.ok) { sctx.drawImage(ent.img, i * TS, j * TS, TS, TS); W.loaded++; }
-            else if (ent.loading) {
-              (function (ti, tj) { ent.cbs.push(function (img) { drawTile(W, img, ti, tj); }); })(i, j);
-            } else { W.loaded++; }
-          }
-        }
-        trimCache();
-        maybeApply();
-        return W;
+
+      /* ---------- 两层区域瓦片 ---------- */
+      function makeLayer() {
+        var live = document.createElement('canvas');
+        live.width = TS; live.height = TS;
+        var stage = document.createElement('canvas');
+        stage.width = TS; stage.height = TS;
+        var tex = new THREE.CanvasTexture(live);
+        /* CanvasTexture 默认 flipY=true：上传时上下翻转，tuv.y=0（北）会采到画布底部
+           （未画的行）——整幅影像南北颠倒。行序本来就是从北往南画的，关掉 flipY。 */
+        tex.flipY = false;
+        tex.minFilter = THREE.LinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.generateMipmaps = false;
+        tex.wrapS = THREE.ClampToEdgeWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        return { live: live, lctx: live.getContext('2d'),
+                 stage: stage, sctx: stage.getContext('2d'), tex: tex,
+                 W: null, alpha: 0, fade: false };
       }
-      function maybeApply() {
-        var W = want;
-        if (!W || W.applied) return;
-        var now = performance.now();
-        if (W.loaded >= W.total ||
-            (W.loaded >= W.total - 2 && now - W.started > 5000) ||
-            now - W.started > 12000) {
-          /* 一次性：拼装区 → 上屏区，然后只上传这一次 GPU */
-          lctx.clearRect(0, 0, ATW, ATH);
-          lctx.drawImage(stageC, 0, 0);
-          tex.needsUpdate = true;
-          W.applied = true;
-          cur = W;
-          if (uRect) {
-            var xw = ((W.x0 % W.n) + W.n) % W.n;
-            uRect.value.set(xw / W.n, W.y0 / W.n, W.cols / W.n, W.rows / W.n);
-          }
-          if (uU) uU.value = W.cols / MAXC;
-          if (uV) uV.value = W.rows / MAXR;
-          targetOn = 1;
-        }
-      }
+      var L0 = makeLayer(), L1 = makeLayer();
+      var top = null, bot = null;   // top → uTileMap2（新）；bot → uTileMap（旧，淡出用）
+      var want = null;              // 正在加载的区域
+      var U = null;
       function ensureUniforms() {
         var m = globe.earthMat;
         if (!m || !m.uniforms || !m.uniforms.uTileMap) return false;
-        if (uOn) return true;
-        m.uniforms.uTileMap.value = tex;
-        uOn = m.uniforms.uTileOn;
-        uRect = m.uniforms.uTileRect;
-        uU = m.uniforms.uTileU;
-        uV = m.uniforms.uTileV;
+        if (U) {
+          if (satTex && U.satMap.value !== satTex) U.satMap.value = satTex;
+          return true;
+        }
+        U = { on: m.uniforms.uTileOn, on2: m.uniforms.uTileOn2,
+              rect: m.uniforms.uTileRect, rect2: m.uniforms.uTileRect2,
+              mapA: m.uniforms.uTileMap, mapB: m.uniforms.uTileMap2,
+              sat: m.uniforms.uSatOn, satMap: m.uniforms.uSatMap };
+        if (satTex) U.satMap.value = satTex;
         return true;
       }
+      function bindB(L) {
+        if (!U || !L || !L.W) return;
+        U.mapB.value = L.tex;
+        var R = L.W, xw = ((R.x0 % R.n) + R.n) % R.n;
+        U.rect2.value.set(xw / R.n, R.y0 / R.n, R.cols / R.n, R.rows / R.n);
+      }
+      function bindA(L) {
+        if (!U || !L || !L.W) return;
+        U.mapA.value = L.tex;
+        var R = L.W, xw = ((R.x0 % R.n) + R.n) % R.n;
+        U.rect.value.set(xw / R.n, R.y0 / R.n, R.cols / R.n, R.rows / R.n);
+      }
+      function uploadLayer(W, isFull) {
+        var L = W.layer, R = W.R;
+        var cw = R.cols * TS, ch = R.rows * TS;
+        if (L.live.width !== cw || L.live.height !== ch) { L.live.width = cw; L.live.height = ch; }
+        L.lctx.clearRect(0, 0, cw, ch);
+        L.lctx.drawImage(L.stage, 0, 0);
+        L.tex.needsUpdate = true;
+        L.W = { z: R.z, x0: R.x0, y0: R.y0, n: R.n, cols: R.cols, rows: R.rows,
+                key: R.key, full: !!isFull };
+        if (L === top) bindB(L);
+        else if (L === bot) bindA(L);
+      }
+      function promote(W) {
+        if (W.promoted) return;
+        W.promoted = true;
+        var L = W.layer;
+        if (bot === L) bot = null;
+        if (top && top !== L) {
+          bot = top;
+          bot.fade = false;
+          bindA(bot);
+        } else if (!top) {
+          bot = null;
+        }
+        top = L;
+        top.alpha = 0;
+        bindB(top);
+      }
+      function applyStage(W, full) {
+        uploadLayer(W, full);
+        if (!W.promoted) promote(W);
+        else if (top === W.layer) bindB(top);
+        if (full && bot) bot.fade = true;
+      }
+      /* 区域进度判定（三档，全部命中同一块画布，只上传 1~3 次）：
+         · 屏幕中心那批瓦片到齐 → 先上屏（中间先清晰，四边露出同色系底图/旧瓦片）；
+         · 屏幕范围内的瓦片到齐 → 再上屏（整屏清晰，余量瓦片继续在后台跑）；
+         · 全部到齐（或超时兜底）→ 最后上屏一次并让旧图层淡出。 */
+      function checkApply(W, now) {
+        if (want !== W) return;
+        now = now || performance.now();
+        var el = now - W.started;
+        var allDone = W.loaded >= W.total ||
+                      (W.loaded >= W.total - 2 && el > 4500) || el > 11000;
+        var visDone = W.visLoaded >= W.visTotal ||
+                      (el > 4000 && W.visLoaded >= W.visTotal - 2);
+        var coreDone = !W.preview && (W.coreLoaded >= W.coreTotal || el > 2500);
+        if (allDone) {
+          applyStage(W, true);
+          W.coreApplied = W.visApplied = true;
+          W.done = true;
+          want = null;
+          return;
+        }
+        if (!W.visApplied && visDone) {
+          W.visApplied = true;
+          applyStage(W, false);
+        } else if (!W.coreApplied && coreDone) {
+          W.coreApplied = true;
+          applyStage(W, false);
+        }
+      }
+      function createWant(R, vis, now, preview) {
+        var L = (top === L0) ? L1 : L0;
+        if (bot === L) bot = null;
+        var cw = R.cols * TS, ch = R.rows * TS;
+        L.stage.width = cw; L.stage.height = ch;   // 改尺寸同时清空
+        var sctx = L.sctx;
+        sctx.clearRect(0, 0, cw, ch);
+        var W = { key: R.key, R: R, layer: L, preview: !!preview,
+                  total: 0, loaded: 0, visTotal: 0, visLoaded: 0,
+                  coreTotal: 0, coreLoaded: 0,
+                  promoted: false, visApplied: false, coreApplied: false,
+                  done: false, started: now };
+        want = W;
+        var list = [];
+        for (var j = 0; j < R.rows; j++) {
+          for (var i = 0; i < R.cols; i++) {
+            var isV = isVisTile(R, vis, i, j);
+            /* 预览档（低一档 zoom）只请求屏幕内的瓦片，不做余量——它马上会被下一档替换 */
+            if (W.preview && !isV) continue;
+            var isC = isV && isCoreTile(R, vis, i, j);
+            var dx = i + 0.5 - R.cols / 2, dy = j + 0.5 - R.rows / 2;
+            list.push({ i: i, j: j, v: isV, c: isC,
+                        d: dx * dx + dy * dy + (isV ? 0 : 1000) });
+            W.total++;
+            if (isV) W.visTotal++;
+            if (isC) W.coreTotal++;
+          }
+        }
+        /* 中心优先：屏幕中心、屏幕内、余量瓦片按这个顺序发请求 */
+        list.sort(function (a, b) { return a.d - b.d; });
+        W.syncing = true;
+        for (var k = 0; k < list.length; k++) {
+          (function (t) {
+            var tx = ((R.x0 + t.i) % R.n + R.n) % R.n;
+            var ty = R.y0 + t.j;
+            requestTile(R.z, tx, ty, function (img) {
+              if (want !== W) return;
+              if (img) sctx.drawImage(img, t.i * TS, t.j * TS, TS, TS);
+              W.loaded++;
+              if (t.v) W.visLoaded++;
+              if (t.c) W.coreLoaded++;
+              if (!W.syncing) checkApply(W);
+            });
+          })(list[k]);
+        }
+        W.syncing = false;
+        trimCache();
+        checkApply(W, now);
+        return W;
+      }
+
+      /* ---------- 预取 ----------
+         滚轮连续滚动时目标距离一直在变，必须等它停一下（≥140ms 不变）才预取：
+         否则每滚一档就为中间那一档发一批请求，把 6 条连接全占满，
+         真正要看的最大档反而排在后面 —— 实测比不预取还慢。 */
+      var pfTimer = 0, pfLastAt = 0, pfKey = '', pfTz = -1, pfSince = 0;
+      function prefetchNow() {
+        if (globe.satOn === false || globe.solarOn || !globe.camera) return;
+        var tz = globe.camTarget;
+        if (!(tz && tz < SAT_PREFETCH_Z)) return;
+        var gap = globe.camera.position.z - tz;
+        /* 只在相机快到位（离目标 <0.16）时才预取：滚轮连续滚动时目标一直在变，
+           太早预取会为中途经过的档位白发一批请求、把连接占满。 */
+        if (gap < 0.008 || gap > 0.16) { pfTz = -1; return; }
+        var now = performance.now();
+        if (Math.abs(tz - pfTz) > 1e-4) { pfTz = tz; pfSince = now; return; }
+        if (now - pfSince < 140) return;
+        if (now - pfLastAt < 250) return;
+        var pr = predictRegion(tz);
+        if (!pr || pr.R.z < 4 || pr.R.key === pfKey) return;
+        pfKey = pr.R.key;
+        pfLastAt = now;
+        var R = pr.R, vis = pr.vis, list = [];
+        /* 跳大档（z≥8）时先热低一档"预览区域"的整屏瓦片（十来张，最快上屏）；
+           普通情况只热屏幕中心那批核心瓦片。 */
+        var warmPreview = R.z >= 8;
+        var RT = warmPreview ? regionForZ(vis, R.z - 1) : R;
+        if (RT.z < 4) { RT = R; warmPreview = false; }
+        for (var j = 0; j < RT.rows; j++) {
+          for (var i = 0; i < RT.cols; i++) {
+            if (warmPreview ? !isVisTile(RT, vis, i, j) : !isCoreTile(RT, vis, i, j)) continue;
+            var dx = i + 0.5 - RT.cols / 2, dy = j + 0.5 - RT.rows / 2;
+            list.push([i, j, dx * dx + dy * dy]);
+          }
+        }
+        list.sort(function (a, b) { return a[2] - b[2]; });
+        for (var k = 0; k < list.length; k++) {
+          warmTile(RT.z, ((RT.x0 + list[k][0]) % RT.n + RT.n) % RT.n, RT.y0 + list[k][1]);
+        }
+        trimCache();
+      }
+      var lastNextAt = 0, lastNextKey = '';
+      /* 停稳后顺手预取下一档 zoom 的中心 16 张子瓦片：再往近处滚一档时近乎瞬切 */
+      function prefetchNext(now) {
+        if (!top || !top.W || !top.W.full) return;
+        var R = top.W;
+        if (R.z >= 13 || R.key === lastNextKey) return;
+        if (now - lastNextAt < 1200) return;
+        lastNextAt = now; lastNextKey = R.key;
+        var n2 = R.n * 2;
+        var cx = R.x0 + Math.floor(R.cols / 2), cy = R.y0 + Math.floor(R.rows / 2);
+        for (var py = cy - 1; py <= cy; py++) {
+          for (var px = cx - 1; px <= cx; px++) {
+            var x0 = px * 2, y0 = py * 2;
+            if (y0 < 0 || y0 + 1 >= n2) continue;
+            warmTile(R.z + 1, ((x0 % n2) + n2) % n2, y0);
+            warmTile(R.z + 1, (((x0 + 1) % n2) + n2) % n2, y0);
+            warmTile(R.z + 1, ((x0 % n2) + n2) % n2, y0 + 1);
+            warmTile(R.z + 1, (((x0 + 1) % n2) + n2) % n2, y0 + 1);
+          }
+        }
+        trimCache();
+      }
+      try {
+        window.addEventListener('wheel', function (e) {
+          if (globe.satOn === false || globe.solarOn) return;
+          if (!(e.deltaY < 0)) return;
+          if (!(globe.camTarget && globe.camTarget < SAT_PREFETCH_Z)) return;
+          clearTimeout(pfTimer);
+          pfTimer = setTimeout(prefetchNow, 90);
+        }, { passive: true });
+      } catch (e0) {}
+
       function attrEl() {
         if (attr) return attr;
         attr = document.createElement('div');
         attr.id = 'tile-attr';
-        attr.textContent = '卫星影像 © Esri, Maxar, Earthstar Geographics';
+        attr.textContent = '卫星影像 © Esri, Vantor, Earthstar Geographics';
         document.body.appendChild(attr);
         return attr;
       }
+      var attr = null;
+
+      var lastCheck = 0, lastMargin = -9, lastInfo = '';
+      var lastCamZ = -1, lastLon = 1e9, lastLat = 1e9, moveT = 0;
       function tileTick(now) {
         if (!ensureUniforms()) return;
-        /* 淡入淡出 */
-        var tgt = targetOn;
-        var cu = uOn.value;
-        if (Math.abs(cu - tgt) > 0.003) {
-          uOn.value = cu + (tgt - cu) * 0.12;
-        } else if (cu !== tgt) uOn.value = tgt;
+        if (globe.satOn !== false && !satTex) loadSatWorld();
+        /* 卫星底图淡入淡出：关掉按钮 / 被云图盖住 / 进太阳系时退回 8K 底图 */
+        var satTgt = (globe.satOn !== false && satTex && !globe.solarOn && !globe.cloudOn) ? 1 : 0;
+        satVal += (satTgt - satVal) * 0.12;
+        if (Math.abs(satTgt - satVal) < 0.003) satVal = satTgt;
+        U.sat.value = satVal;
+        /* 两层区域瓦片的不透明度动画 */
+        if (top) {
+          top.alpha += (1 - top.alpha) * 0.22;
+          if (top.alpha > 0.995) top.alpha = 1;
+        }
+        if (bot) {
+          if (bot.fade) {
+            bot.alpha += (0 - bot.alpha) * 0.10;
+            if (bot.alpha < 0.004) { bot.alpha = 0; bot = null; }
+          } else {
+            bot.alpha += (1 - bot.alpha) * 0.25;
+            if (bot.alpha > 0.995) bot.alpha = 1;
+          }
+        }
+        U.on2.value = top ? top.alpha : 0;
+        U.on.value = bot ? bot.alpha : 0;
         var a = attrEl();
-        a.style.opacity = uOn.value > 0.25 ? '1' : '0';
+        a.style.opacity = satVal > 0.25 ? '1' : '0';
         if (now - lastCheck < 140) return;
         lastCheck = now;
-        if (!globe.spin || globe.solarOn) { targetOn = 0; return; }
-        /* 用**相机实际距离**而不是 camTarget：滚轮一拨 camTarget 立刻跳到 1.025，
-           但相机要 1~2 秒才飞到（中途还可能卡在 2~3 之间）。之前拿 camTarget
-           判 threshold/密度，却拿实际相机位置算可见范围 —— 两者错位时每 140ms
-           就按一个不稳定的区域重建一轮 63 张瓦片（请求翻倍、图集反复上传），
-           实测回近景那几秒掉到 10fps。现在统一按实际距离，并在移动中只记时刻。 */
+        if (!globe.spin || globe.solarOn || globe.satOn === false) return;
         var camZ = (globe.camera && globe.camera.position.z) || globe.camTarget || CAM_FAR;
-        /* 全球视角（camZ ≥ 2.35）仍用 8K 底图：地球只占屏幕一小块，瓦片收益低 */
-        if (camZ >= 2.35) { targetOn = 0; return; }
         var c = centerLL();
-        var vis = visMerc();
-        if (!vis) { targetOn = 0; return; }
-        /* 相机还在动：记下时刻，停稳 200ms 再换区域（中间不作废、不重发请求） */
         if (Math.abs(camZ - lastCamZ) > 0.004 ||
             Math.abs(c.lon - lastLon) > 0.05 || Math.abs(c.lat - lastLat) > 0.05) {
           lastCamZ = camZ; lastLon = c.lon; lastLat = c.lat; moveT = now;
         }
-        var margin = coverMargin(cur, vis);
-        lastMargin = margin;
-        /* 上屏的表还盖得住 → 保持显示；盖不住（margin<0）→ 整体淡出到底图，
-           绝不让露出来的边变成一条直线色差接缝 */
-        if (cur && margin >= 0) targetOn = 1;
-        else if (cur && margin < 0) targetOn = 0;
-        if (now - moveT < 200) return;
+        /* 往近处飞的过程中（滚轮已把目标距离改小、相机还没到）：提前预取目标区域 */
+        if (globe.camTarget && camZ - globe.camTarget > 0.006 && globe.camTarget < SAT_PREFETCH_Z) {
+          prefetchNow();
+        }
+        var vis = visMerc();
+        if (!vis) return;
+        /* 世界视角 / 中景：只铺世界底图，不建区域瓦片 */
+        if (camZ >= SAT_DETAIL_Z) return;
         var R = pickRegion(vis, camZ, c.lat);
-        lastInfo = 'span ' + (vis.maxU-vis.minU).toFixed(3) + 'x' + (vis.maxV-vis.minV).toFixed(3) + ' z' + R.z + ' ' + R.cols + 'x' + R.rows;
-        if (want && want.key === R.key) { maybeApply(); return; }
-        /* 当前表还盖得宽裕（同 zoom、四周留 ≥0.35 格）：不为了更居中而重载 */
-        if (cur && cur.z === R.z && margin >= 0.35) return;
-        createWant(R);
+        lastInfo = 'span ' + (vis.maxU - vis.minU).toFixed(3) + 'x' +
+                   (vis.maxV - vis.minV).toFixed(3) + ' z' + R.z + ' ' + R.cols + 'x' + R.rows;
+        /* z3 就是世界底图本身的清晰度，没必要再铺区域瓦片 */
+        if (R.z < 4) return;
+        if (want && want.key === R.key) { checkApply(want, now); return; }
+        /* 相机还在动：记下时刻，停稳 200ms 再换区域（旧图层一直留在屏幕上） */
+        if (now - moveT < 200) return;
+        /* 正在加载的是低一档预览：等它上屏后再铺正式档，别把它顶掉 */
+        if (want && want.preview) { checkApply(want, now); return; }
+        var m = top && top.W ? coverMargin(top.W, vis) : -9;
+        lastMargin = m;
+        /* 当前图层还盖得宽裕（同档或更细）：不为了更居中而重载 */
+        if (top && top.W && top.W.z >= R.z && m >= 0.35) {
+          if (now - moveT > 450) prefetchNext(now);
+          return;
+        }
+        /* 跳档（比如从世界底图直接滚到最大）：先铺低一档的预览区域（瓦片少、来得快），
+           上屏后再补正式档，不让用户对着整屏糊图干等 */
+        if (R.z >= 8) {
+          var hasPrev = top && top.W && top.W.z >= R.z - 1 && coverMargin(top.W, vis) >= 0;
+          if (!hasPrev) {
+            var Rp = regionForZ(vis, R.z - 1);
+            if (Rp.z >= 4) { createWant(Rp, vis, now, true); return; }
+          }
+        }
+        createWant(R, vis, now, false);
       }
       globe.tileTick = tileTick;
       globe.__tileDbg = function () {
-        return { z: cur ? cur.z : 0, loaded: want ? want.loaded : 0,
-                 total: want ? want.total : MAXC * 6,
-                 on: uOn ? uOn.value : 0, x0: cur ? cur.x0 : 0, y0: cur ? cur.y0 : 0,
-                 cols: cur ? cur.cols : 0, rows: cur ? cur.rows : 0,
-                 margin: lastMargin, wrows: want ? want.rows : 0, info: lastInfo };
+        var W = top && top.W;
+        return {
+          z: W ? W.z : 0, loaded: want ? want.loaded : 0,
+          total: want ? want.total : (W ? W.cols * W.rows : 0),
+          on: satVal, satOn: globe.satOn !== false, world: !!satTex,
+          x0: W ? W.x0 : 0, y0: W ? W.y0 : 0,
+          cols: W ? W.cols : 0, rows: W ? W.rows : 0, full: !!(W && W.full),
+          visLoaded: want ? want.visLoaded : 0, visTotal: want ? want.visTotal : 0,
+          coreLoaded: want ? want.coreLoaded : 0, coreTotal: want ? want.coreTotal : 0,
+          coreApplied: !!(top && top.W && !top.W.full),
+          stage: want ? (want.visApplied ? 2 : (want.coreApplied ? 1 : 0))
+                      : (top && top.W && top.W.full ? 3 : 0),
+          topAlpha: top ? top.alpha : 0, botAlpha: bot ? bot.alpha : 0,
+          margin: lastMargin, info: lastInfo,
+          layer: top === L0 ? 0 : (top === L1 ? 1 : -1)
+        };
       };
+
+      /* ---------- 「卫星」图层按钮 ---------- */
+      function satSync() {
+        var b = document.getElementById('btn-sat');
+        if (!b) return;
+        var on = globe.satOn !== false;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        if (typeof __setTip === 'function') __setTip(b, on ? '关闭卫星底图' : '显示卫星底图');
+        else b.setAttribute('aria-label', on ? '关闭卫星底图' : '显示卫星底图');
+      }
+      globe.satSync = satSync;
+      var bsat = document.getElementById('btn-sat');
+      if (bsat) {
+        bsat.addEventListener('click', function () {
+          globe.satOn = !(globe.satOn !== false);
+          satSync();
+          if (window.__tipHide) window.__tipHide();
+        });
+      }
+      satSync();
     })();
 
     // ---- 渲染循环 ----
@@ -14752,7 +15116,10 @@ body.climate-layer-on #tools{z-index:44}
 
       if (globe.spinWanted !== false && globe.autoSpin && !globe.pinCN && !globe.dragging && !globe.flying &&
           nowMs > globe.idleUntil && !(globe.term && globe.term.on) &&
-          !globe.timeMode) {
+          !globe.timeMode &&
+          /* 放大到区域卫星瓦片这一档后不再自转：镜头离地表只有零点零几，
+             自转几秒就能把刚加载好的瓦片区转出屏幕边缘（露底 + 反复重载）。 */
+          camera.position.z > 2.38) {
         /* 自转：0.0009 弧度/帧@60fps ≈ 116 秒一圈（原来 0.0013 = 80 秒，偏快）。
            再按相机距离减速：同样的角速度，凑近看时地表掠过屏幕的速度会快得多，
            乘 z/CAM_FAR 正好把这个放大抵消掉，远近看着一样从容。 */
@@ -14936,6 +15303,9 @@ body.climate-layer-on #tools{z-index:44}
 
       function apply(v) {
         on = v;
+        /* 云图是"底图 + 白云"的整张替换贴图，卫星图层打开时采样的是瓦片底图，
+           会把云图完全盖住 —— 所以云图开着的时候卫星底图让位，让云图露出来。 */
+        globe.cloudOn = v;
         bc.classList.toggle('on', v);
         bc.setAttribute('aria-pressed', v ? 'true' : 'false');
         tip(baseTip());
