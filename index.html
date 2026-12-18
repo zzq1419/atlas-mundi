@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="build" content="2026-12-18-C">
+<meta name="build" content="2026-12-18-D">
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/favicon.png">
 <!-- OBS 是图片/音频/贴图的唯一源站。提早点亮 DNS 和 TLS：
@@ -3713,7 +3713,7 @@ body.climate-layer-on #tools{z-index:44}
     <section class="tg tg-wide">
       <h3>图层</h3>
       <div class="tg-r">
-        <button class="tool-btn" id="btn-sat" type="button" aria-pressed="true" aria-label="关闭卫星底图">
+        <button class="tool-btn" id="btn-sat" type="button" aria-pressed="false" aria-label="显示卫星底图">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="8.3"/>
             <path d="M3.9 9.4c2.6 1.5 5.4 1.5 8.1 0s5.5-1.5 8.1 0"/>
@@ -14221,35 +14221,32 @@ body.climate-layer-on #tools{z-index:44}
 
 
     /* ---------- 卫星图层（Esri World Imagery 瓦片）----------
-       「卫星」是图层区里一个独立的开关（默认开）：
+       「卫星」是图层区里一个独立的开关（默认关，和以前一样先看 8K 地球；
+       用户点了才切到卫星影像，底图资源也等到第一次开启时才加载）：
 
        · 开：整颗球都铺 Esri World Imagery。
            - 世界视角 / 中景 → 整幅世界底图 sat-world.webp（2048²，z3 卫星影像，
-             和区域瓦片同源同色调，OBS 上一张 webp 约 350KB，首屏一个请求就位）；
+             和区域瓦片同源同色调，OBS 上一张 webp 约 350KB，一个请求就位）；
            - 相机距离 < SAT_DETAIL_Z → 再叠一层区域高倍瓦片（≤9×8 块 256px，
              按屏幕真实可见范围选 zoom，片元着色器按经纬度 → 墨卡托采样）。
        · 关：回到原来的 8K 底图（earth-day-8k.webp）。
 
-       解决的老问题：
-       ① 以前相机距离 ≥2.35 用 8K、<2.35 用瓦片，两套图色调完全不一样；每次换
-          视角（点国家、拖球、缩放）都可能从瓦片掉回 8K 再跳回瓦片，中间还要等
-          5~6 秒（Esri 单域名 HTTP/1.1 只有 6 条连接，一张瓦片 ~0.9s，60 张要
-          8 轮）。现在底图本身就是同色系的卫星世界图，旧区域瓦片一直留在屏幕上
-          当底，新区域从中心向外加载，齐了再整层淡入 —— 全程不会再见到 8K。
-       ② 区域瓦片用两层轮换（uTileMap2 新 / uTileMap 旧）：新区域的第一张
-          瓦片回来之前旧区域一直在，盖不住的地方露出的是同色系的世界底图，
-          没有直线色差接缝。
-       ③ 放缩跨阈值时不再干等：
-           - 滚轮往近处滚的瞬间就按"目标距离"预测目标区域，提前把屏幕中心
-             那一批瓦片排进请求队列（预取进同一个缓存）；
-           - 区域加载按中心优先排序，屏幕范围内的瓦片到齐就先上屏（双层结构
-             允许先上屏、余量瓦片随后补齐），不要求全部 40~60 张都到齐；
-           - 停下后顺手预取下一档 zoom 的中心子瓦片，连放大时每一档都近乎瞬切。 */
+       拖拽 / 换区域时不露"世界底图大色块"的关键：
+       区域瓦片分「粗档预览」和「正式档」两级，粗档比正式档低 2 档 zoom
+       （每块覆盖 4×4 个正式格，通常 2~6 张就能盖住整屏，1~2 轮请求就回来），
+       直接按格铺进同一张区域画布；正式档到了再逐格覆盖上去：
+         · 拖拽中旧区域快盖不住时，不等停稳就先铺新位置的粗档（仍盖得住就
+           继续用旧高清层）；
+         · 停下后，正式档按"中心 → 屏幕内 → 余量"发请求，先到的格子先冲掉
+           粗档，每多来一批就重传一次画布；核心/屏幕内/全部三个节点照旧上屏；
+         · 双层轮换（uTileMap2 新 / uTileMap 旧）：新区域的第一张瓦片回来之前
+           旧区域一直在；盖不住的地方露出的粗档和正式档同源同色调，没有直线
+           色差接缝；完全盖住屏幕时跳过世界底图采样。 */
     (function () {
       var MAXC = 9, MAXR = 8, TS = 256;
       var SAT_DETAIL_Z = 2.35;    // 相机距离小于它才铺区域高倍瓦片
       var SAT_PREFETCH_Z = 2.55;  // 目标距离小于它就开始预取
-      if (globe.satOn === undefined) globe.satOn = true;
+      if (globe.satOn === undefined) globe.satOn = false;
 
       var _v = new THREE.Vector3(), _m = new THREE.Matrix4();
       var _ray = new THREE.Vector3(), _hit = new THREE.Vector3();
@@ -14268,7 +14265,7 @@ body.climate-layer-on #tools{z-index:44}
         (function next() {
           if (i >= bases.length) {
             satLoading = false; satFails++;
-            if (satFails < 20) setTimeout(loadSatWorld, 2500);
+            if (satFails < 20 && globe.satOn !== false) setTimeout(loadSatWorld, 2500);
             return;
           }
           loader.load(bases[i++] + 'sat-world.webp' + (ver ? '?v=' + ver : ''), function (t) {
@@ -14292,7 +14289,7 @@ body.climate-layer-on #tools{z-index:44}
           }, undefined, next);
         })();
       }
-      loadSatWorld();
+      /* 默认关：等用户第一次点「卫星」时 tileTick 再调 loadSatWorld() */
 
       /* ---------- 瓦片缓存（区域瓦片与预取共用；'z/x/y' 为键）---------- */
       var cache = new Map();
@@ -14444,6 +14441,21 @@ body.climate-layer-on #tools{z-index:44}
       function pickRegion(vis, camZ, lat) {
         return regionForZ(vis, densityZ(camZ, lat));
       }
+      /* 粗档预览区域：比正式档低 2 档 zoom（1 块 = 正式档 4×4 格）。
+         正式档整屏要 40~60 张、Esri 6 条连接要 7~8 轮；粗档整屏通常 2~6 张，
+         1~2 轮就回来 —— 拖拽时先拿它铺满，绝不露世界底图那种 40km 一格的大色块。 */
+      var COARSE_K = 2;
+      function coarseRegion(R) {
+        var zc = R.z - COARSE_K;
+        var s = 1 << COARSE_K;
+        if (zc <= 3) return null;   // z3 就是世界底图本身，不用再铺
+        var n = Math.pow(2, zc);
+        var x0 = Math.floor(R.x0 / s), x1 = Math.ceil((R.x0 + R.cols) / s);
+        var y0 = Math.max(0, Math.floor(R.y0 / s)), y1 = Math.min(n, Math.ceil((R.y0 + R.rows) / s));
+        var cols = x1 - x0, rows = y1 - y0;
+        if (cols < 1 || rows < 1 || cols > MAXC || rows > MAXR) return null;
+        return { z: zc, n: n, x0: x0, y0: y0, cols: cols, rows: rows, s: s };
+      }
       /* 区域 W 离"盖不住屏幕"还有几格余量（瓦片格；<0 = 已经盖不住） */
       function coverMargin(W, vis) {
         if (!W) return -9;
@@ -14453,6 +14465,12 @@ body.climate-layer-on #tools{z-index:44}
         var sh = Math.round((W.x0 + W.cols / 2 - (loX + hiX) / 2) / n) * n;
         loX += sh; hiX += sh;
         return Math.min(loX - W.x0, W.x0 + W.cols - hiX, loY - W.y0, W.y0 + W.rows - hiY);
+      }
+      /* 区域 R 本身离"盖不住当前屏幕"还剩几格（不看居中对齐，纯范围） */
+      function regionMargin(R, vis) {
+        var n = R.n;
+        return Math.min(vis.minU * n - R.x0, R.x0 + R.cols - vis.maxU * n,
+                        vis.minV * n - R.y0, R.y0 + R.rows - vis.maxV * n);
       }
       function isVisTile(R, vis, i, j) {
         var n = R.n, xi = R.x0 + i, yi = R.y0 + j;
@@ -14557,7 +14575,9 @@ body.climate-layer-on #tools{z-index:44}
           bot = null;
         }
         top = L;
-        top.alpha = 0;
+        /* 粗档是拿来顶替"世界底图大色块"的应急层：直接从半透明起淡入，
+           少空几帧露底；正式档还从 0 淡入 */
+        top.alpha = W.coarseOnly ? 0.55 : 0;
         bindB(top);
       }
       function applyStage(W, full) {
@@ -14566,10 +14586,12 @@ body.climate-layer-on #tools{z-index:44}
         else if (top === W.layer) bindB(top);
         if (full && bot) bot.fade = true;
       }
-      /* 区域进度判定（三档，全部命中同一块画布，只上传 1~3 次）：
-         · 屏幕中心那批瓦片到齐 → 先上屏（中间先清晰，四边露出同色系底图/旧瓦片）；
-         · 屏幕范围内的瓦片到齐 → 再上屏（整屏清晰，余量瓦片继续在后台跑）；
-         · 全部到齐（或超时兜底）→ 最后上屏一次并让旧图层淡出。 */
+      /* 区域进度判定（分档上屏，全部命中同一块画布）：
+         · 粗档瓦片（低 2 档 zoom，整屏 2~6 张）到几张就先上屏：拖拽/换区域
+           时立刻有同色系的低清影像，不露世界底图那种 40km 一格的大色块；
+         · 正式档：中心那批到齐 → 上屏；屏幕内到齐 → 再上屏；全部到齐（或超时
+           兜底）→ 最后上屏并让旧区域淡出。中间每多来 6 块且间隔够久也重传一次，
+           清晰度从中心向外一格一格长出来。 */
       function checkApply(W, now) {
         if (want !== W) return;
         now = now || performance.now();
@@ -14578,32 +14600,112 @@ body.climate-layer-on #tools{z-index:44}
                       (W.loaded >= W.total - 2 && el > 4500) || el > 11000;
         var visDone = W.visLoaded >= W.visTotal ||
                       (el > 4000 && W.visLoaded >= W.visTotal - 2);
-        var coreDone = !W.preview && (W.coreLoaded >= W.coreTotal || el > 2500);
+        var coreDone = W.coreLoaded >= W.coreTotal || el > 2500;
+        if (W.coarseOnly) {
+          /* 相机还在动：只有粗档；来几张画几张，限速上屏 */
+          if (now - (W.upAt || 0) > 120 && W.coarseDrawn > (W.upCoarse || 0)) {
+            W.upAt = now; W.upCoarse = W.coarseDrawn;
+            applyStage(W, false);
+          }
+          return;
+        }
         if (allDone) {
           applyStage(W, true);
           W.coreApplied = W.visApplied = true;
-          W.done = true;
+          W.done = true; W.upAt = now; W.upLoaded = W.loaded;
           want = null;
           return;
         }
         if (!W.visApplied && visDone) {
-          W.visApplied = true;
+          W.visApplied = true; W.upAt = now; W.upLoaded = W.loaded;
           applyStage(W, false);
-        } else if (!W.coreApplied && coreDone) {
-          W.coreApplied = true;
+          return;
+        }
+        if (!W.coreApplied && coreDone) {
+          W.coreApplied = true; W.upAt = now; W.upLoaded = W.loaded;
+          applyStage(W, false);
+          return;
+        }
+        if (W.loaded - (W.upLoaded || 0) >= 6 && now - (W.upAt || 0) >= 240) {
+          W.upAt = now; W.upLoaded = W.loaded;
           applyStage(W, false);
         }
       }
-      function createWant(R, vis, now, preview) {
+      /* 粗档瓦片铺进 stage 里对应的那 4×4 个正式格：按格拆开画，已到正式瓦片的
+         格子跳过（粗档不会把清晰图盖回去），区域外的格子自然被裁掉。 */
+      function issueCoarse(W) {
+        var C = W.C, R = W.R;
+        if (!C) return;
+        var list = [];
+        for (var j = 0; j < C.rows; j++) {
+          for (var i = 0; i < C.cols; i++) {
+            var dx = i + 0.5 - C.cols / 2, dy = j + 0.5 - C.rows / 2;
+            list.push({ i: i, j: j, d: dx * dx + dy * dy });
+          }
+        }
+        list.sort(function (a, b) { return a.d - b.d; });
+        for (var k = 0; k < list.length; k++) {
+          (function (c) {
+            var tx = ((C.x0 + c.i) % C.n + C.n) % C.n;
+            requestTile(C.z, tx, C.y0 + c.j, function (img) {
+              if (want !== W) return;
+              W.coarseLoaded++;
+              if (img) {
+                var s = C.s, sctx = W.layer.sctx, sub = TS / s;
+                for (var sy = 0; sy < s; sy++) {
+                  for (var sx = 0; sx < s; sx++) {
+                    var rx = C.x0 * s + c.i * s + sx - R.x0;
+                    var ry = C.y0 * s + c.j * s + sy - R.y0;
+                    if (rx < 0 || rx >= R.cols || ry < 0 || ry >= R.rows) continue;
+                    if (W.gotHi[ry * R.cols + rx]) continue;
+                    sctx.drawImage(img, sx * sub, sy * sub, sub, sub,
+                                   rx * TS, ry * TS, TS, TS);
+                  }
+                }
+                W.coarseDrawn++;
+              }
+              if (!W.syncing) checkApply(W);
+            });
+          })(list[k]);
+        }
+      }
+      function issueHi(W) {
+        var R = W.R, sctx = W.layer.sctx;
+        W.syncing = true;
+        for (var k = 0; k < W.list.length; k++) {
+          (function (t) {
+            var tx = ((R.x0 + t.i) % R.n + R.n) % R.n;
+            var ty = R.y0 + t.j;
+            requestTile(R.z, tx, ty, function (img) {
+              if (want !== W) return;
+              if (img) {
+                sctx.drawImage(img, t.i * TS, t.j * TS, TS, TS);
+                W.gotHi[t.j * R.cols + t.i] = 1;
+              }
+              W.loaded++;
+              if (t.v) W.visLoaded++;
+              if (t.c) W.coreLoaded++;
+              if (!W.syncing) checkApply(W);
+            });
+          })(W.list[k]);
+        }
+        W.syncing = false;
+      }
+      function createWant(R, vis, now, coarseOnly) {
         var L = (top === L0) ? L1 : L0;
         if (bot === L) bot = null;
         var cw = R.cols * TS, ch = R.rows * TS;
         L.stage.width = cw; L.stage.height = ch;   // 改尺寸同时清空
         var sctx = L.sctx;
         sctx.clearRect(0, 0, cw, ch);
-        var W = { key: R.key, R: R, layer: L, preview: !!preview,
+        try { sctx.imageSmoothingEnabled = true; } catch (e0) {}
+        var C = coarseRegion(R);
+        var W = { key: R.key, R: R, layer: L, coarseOnly: !!coarseOnly, C: C,
                   total: 0, loaded: 0, visTotal: 0, visLoaded: 0,
                   coreTotal: 0, coreLoaded: 0,
+                  coarseTotal: C ? C.cols * C.rows : 0, coarseLoaded: 0, coarseDrawn: 0,
+                  gotHi: new Uint8Array(R.cols * R.rows),
+                  upAt: 0, upLoaded: 0, upCoarse: 0,
                   promoted: false, visApplied: false, coreApplied: false,
                   done: false, started: now };
         want = W;
@@ -14611,8 +14713,6 @@ body.climate-layer-on #tools{z-index:44}
         for (var j = 0; j < R.rows; j++) {
           for (var i = 0; i < R.cols; i++) {
             var isV = isVisTile(R, vis, i, j);
-            /* 预览档（低一档 zoom）只请求屏幕内的瓦片，不做余量——它马上会被下一档替换 */
-            if (W.preview && !isV) continue;
             var isC = isV && isCoreTile(R, vis, i, j);
             var dx = i + 0.5 - R.cols / 2, dy = j + 0.5 - R.rows / 2;
             list.push({ i: i, j: j, v: isV, c: isC,
@@ -14624,25 +14724,29 @@ body.climate-layer-on #tools{z-index:44}
         }
         /* 中心优先：屏幕中心、屏幕内、余量瓦片按这个顺序发请求 */
         list.sort(function (a, b) { return a.d - b.d; });
+        W.list = list;
         W.syncing = true;
-        for (var k = 0; k < list.length; k++) {
-          (function (t) {
-            var tx = ((R.x0 + t.i) % R.n + R.n) % R.n;
-            var ty = R.y0 + t.j;
-            requestTile(R.z, tx, ty, function (img) {
-              if (want !== W) return;
-              if (img) sctx.drawImage(img, t.i * TS, t.j * TS, TS, TS);
-              W.loaded++;
-              if (t.v) W.visLoaded++;
-              if (t.c) W.coreLoaded++;
-              if (!W.syncing) checkApply(W);
-            });
-          })(list[k]);
-        }
+        issueCoarse(W);                   // 粗档先发，占住前几条连接，1~2 轮就回来
+        if (!W.coarseOnly) issueHi(W);
         W.syncing = false;
         trimCache();
         checkApply(W, now);
         return W;
+      }
+      /* 停下后：把只铺了粗档的区域升级成正式档（粗档像素留在画布上当底，
+         正式瓦片一块块盖上去） */
+      function upgradeWant(W, now) {
+        if (!W || !W.coarseOnly) return;
+        W.coarseOnly = false;
+        /* 升级前先把已画进 stage 但还没上传的粗档冲上屏（否则最后到的几张
+           粗档要等到正式瓦片来了才跟着上传，中间空着的地方会露世界底图） */
+        if (W.coarseDrawn > (W.upCoarse || 0) || !W.promoted) {
+          W.upAt = now || performance.now(); W.upCoarse = W.coarseDrawn; W.upLoaded = W.loaded;
+          applyStage(W, false);
+        }
+        issueHi(W);
+        trimCache();
+        checkApply(W, now || performance.now());
       }
 
       /* ---------- 预取 ----------
@@ -14667,21 +14771,26 @@ body.climate-layer-on #tools{z-index:44}
         pfKey = pr.R.key;
         pfLastAt = now;
         var R = pr.R, vis = pr.vis, list = [];
-        /* 跳大档（z≥8）时先热低一档"预览区域"的整屏瓦片（十来张，最快上屏）；
-           普通情况只热屏幕中心那批核心瓦片。 */
-        var warmPreview = R.z >= 8;
-        var RT = warmPreview ? regionForZ(vis, R.z - 1) : R;
-        if (RT.z < 4) { RT = R; warmPreview = false; }
-        for (var j = 0; j < RT.rows; j++) {
-          for (var i = 0; i < RT.cols; i++) {
-            if (warmPreview ? !isVisTile(RT, vis, i, j) : !isCoreTile(RT, vis, i, j)) continue;
-            var dx = i + 0.5 - RT.cols / 2, dy = j + 0.5 - RT.rows / 2;
+        /* 先热粗档（2~6 张，跨阈值那一刻就铺满屏、不露世界底图大色块），
+           再热正式档屏幕中心那批核心瓦片 */
+        var C = coarseRegion(R);
+        if (C) {
+          for (var j = 0; j < C.rows; j++) {
+            for (var i = 0; i < C.cols; i++) {
+              warmTile(C.z, ((C.x0 + i) % C.n + C.n) % C.n, C.y0 + j);
+            }
+          }
+        }
+        for (var j = 0; j < R.rows; j++) {
+          for (var i = 0; i < R.cols; i++) {
+            if (!isCoreTile(R, vis, i, j)) continue;
+            var dx = i + 0.5 - R.cols / 2, dy = j + 0.5 - R.rows / 2;
             list.push([i, j, dx * dx + dy * dy]);
           }
         }
         list.sort(function (a, b) { return a[2] - b[2]; });
         for (var k = 0; k < list.length; k++) {
-          warmTile(RT.z, ((RT.x0 + list[k][0]) % RT.n + RT.n) % RT.n, RT.y0 + list[k][1]);
+          warmTile(R.z, ((R.x0 + list[k][0]) % R.n + R.n) % R.n, R.y0 + list[k][1]);
         }
         trimCache();
       }
@@ -14728,7 +14837,7 @@ body.climate-layer-on #tools{z-index:44}
       var attr = null;
 
       var lastCheck = 0, lastMargin = -9, lastInfo = '';
-      var lastCamZ = -1, lastLon = 1e9, lastLat = 1e9, moveT = 0;
+      var lastCamZ = -1, lastLon = 1e9, lastLat = 1e9, moveT = -1e9, lastWantAt = 0;
       function tileTick(now) {
         if (!ensureUniforms()) return;
         if (globe.satOn !== false && !satTex) loadSatWorld();
@@ -14777,27 +14886,44 @@ body.climate-layer-on #tools{z-index:44}
                    (vis.maxV - vis.minV).toFixed(3) + ' z' + R.z + ' ' + R.cols + 'x' + R.rows;
         /* z3 就是世界底图本身的清晰度，没必要再铺区域瓦片 */
         if (R.z < 4) return;
-        if (want && want.key === R.key) { checkApply(want, now); return; }
-        /* 相机还在动：记下时刻，停稳 200ms 再换区域（旧图层一直留在屏幕上） */
-        if (now - moveT < 200) return;
-        /* 正在加载的是低一档预览：等它上屏后再铺正式档，别把它顶掉 */
-        if (want && want.preview) { checkApply(want, now); return; }
+        var stable = now - moveT >= 180;
+        if (want && want.key === R.key) {
+          if (want.coarseOnly) {
+            if (stable) upgradeWant(want, now);
+            else checkApply(want, now);
+          } else checkApply(want, now);
+          return;
+        }
         var m = top && top.W ? coverMargin(top.W, vis) : -9;
         lastMargin = m;
+        if (!stable) {
+          /* 拖拽 / 缩放过程中：正在加载的区域（粗档或正式档）还能盖住屏幕就
+             接着加载它，别为一点点位移又开一块新的（否则每 150ms 换一块、
+             每块都画一半，满屏都是没铺到的格子和世界底图色块）；
+             旧层还盖得宽裕就继续用它；快露边时才立刻铺新位置的粗档。 */
+          if (want && regionMargin(want.R, vis) >= 0.15) {
+            checkApply(want, now);
+            return;
+          }
+          if (top && top.W && m >= 0.45) return;
+          if (now - lastWantAt < 150) return;
+          if (!coarseRegion(R)) return;
+          lastWantAt = now;
+          createWant(R, vis, now, true);
+          return;
+        }
+        /* 停稳：正在加载的粗档能对上当前区域就升级成正式档，别浪费已画的底 */
+        if (want && want.coarseOnly && want.key === R.key) {
+          upgradeWant(want, now);
+          return;
+        }
         /* 当前图层还盖得宽裕（同档或更细）：不为了更居中而重载 */
         if (top && top.W && top.W.z >= R.z && m >= 0.35) {
           if (now - moveT > 450) prefetchNext(now);
           return;
         }
-        /* 跳档（比如从世界底图直接滚到最大）：先铺低一档的预览区域（瓦片少、来得快），
-           上屏后再补正式档，不让用户对着整屏糊图干等 */
-        if (R.z >= 8) {
-          var hasPrev = top && top.W && top.W.z >= R.z - 1 && coverMargin(top.W, vis) >= 0;
-          if (!hasPrev) {
-            var Rp = regionForZ(vis, R.z - 1);
-            if (Rp.z >= 4) { createWant(Rp, vis, now, true); return; }
-          }
-        }
+        if (want && now - lastWantAt < 80) return;
+        lastWantAt = now;
         createWant(R, vis, now, false);
       }
       globe.tileTick = tileTick;
@@ -14816,6 +14942,9 @@ body.climate-layer-on #tools{z-index:44}
                       : (top && top.W && top.W.full ? 3 : 0),
           topAlpha: top ? top.alpha : 0, botAlpha: bot ? bot.alpha : 0,
           margin: lastMargin, info: lastInfo,
+          coarseOnly: !!(want && want.coarseOnly),
+          coarseLoaded: want ? want.coarseLoaded : 0, coarseTotal: want ? want.coarseTotal : 0,
+          coarseDrawn: want ? want.coarseDrawn : 0,
           layer: top === L0 ? 0 : (top === L1 ? 1 : -1)
         };
       };
